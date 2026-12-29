@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added built-in STUN server (UDP 3478) and iceServers discovery via app-config; fixes Chrome/Edge mDNS .local candidate failures over Tailscale. Installer opens UDP 3478 on tailscale0; uninstaller removes it.
+
 - Installer now explicitly allows the web gateway port on `tailscale0» via UFW (or iptables fallback); uninstaller removes the rule. Tailscale/LAN access documented.
 
 ## v0.2.0

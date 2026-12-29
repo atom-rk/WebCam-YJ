@@ -227,7 +227,7 @@ async function startStream(attempt = 0) {
   setStatus(attempt > 0 ? "reconnecting" : "connecting");
   setMessage("Negotiating camera stream...");
 
-  const pc = new RTCPeerConnection();
+  const pc = new RTCPeerConnection({ iceServers: state.config?.iceServers || [] });
   state.currentPc = pc;
 
   pc.addTransceiver("audio", { direction: "recvonly" });

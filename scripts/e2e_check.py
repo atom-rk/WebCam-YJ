@@ -9,7 +9,7 @@ import sys
 import time
 
 import httpx
-from aiortc import RTCPeerConnection, RTCSessionDescription
+from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
 
 
 def parse_args() -> argparse.Namespace:
@@ -34,8 +34,15 @@ async def run(args: argparse.Namespace) -> None:
     with httpx.Client(timeout=40) as client:
         config = client.get(base + "/app-config")
         require(config.status_code == 200, "app-config reachable")
-        require(config.json().get("authenticated") is False, "app-config starts unauthenticated")
-        require("streamToken" not in config.json(), "app-config does not expose streamToken")
+        config_body = config.json()
+        require(config_body.get("authenticated") is False, "app-config starts unauthenticated")
+        require("streamToken" not in config_body, "app-config does not expose streamToken")
+        require(isinstance(config_body.get("iceServers"), list) and len(config_body.get("iceServers")) > 0, "app-config advertises STUN ICE server")
+        ice_servers = [
+            RTCIceServer(urls=item.get("urls"))
+            for item in config_body.get("iceServers", [])
+            if item.get("urls")
+        ]
 
         bad = client.post(base + "/login", json={"password": "definitely-wrong"})
         require(bad.status_code == 401, "wrong password rejected")
@@ -56,7 +63,7 @@ async def run(args: argparse.Namespace) -> None:
         page = client.get(base + "/")
         require(page.status_code == 200 and "WebCam-YJ" in page.text, "web page served")
 
-        pc = RTCPeerConnection()
+        pc = RTCPeerConnection(RTCConfiguration(iceServers=ice_servers))
         pc.addTransceiver("video", direction="recvonly")
         pc.addTransceiver("audio", direction="recvonly")
         state: dict[str, object] = {"connected": False}
@@ -76,6 +83,7 @@ async def run(args: argparse.Namespace) -> None:
         await pc.setLocalDescription(offer)
         while pc.iceGatheringState != "complete":
             await asyncio.sleep(0.1)
+        require("typ srflx" in pc.localDescription.sdp, "STUN gathered server-reflexive candidate")
 
         response = client.post(
             base + "/api/webrtc/offer",

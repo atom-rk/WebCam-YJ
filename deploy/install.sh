@@ -10,6 +10,7 @@ CONFIG_FILE="/etc/webcam-yj/webcam.env"
 SERVICE_USER="webcam"
 WEB_PORT="3000"
 WEB_HOST="0.0.0.0"
+STUN_PORT="3478"
 STREAM_PORT="41201"
 STREAM_HOST="127.0.0.1"
 MODE="on_demand"
@@ -31,6 +32,9 @@ configure_firewall() {
     if ! ufw allow in on tailscale0 to any port "$WEB_PORT" proto tcp >/dev/null 2>&1; then
       warn "could not add ufw rule for tailscale0 port $WEB_PORT; add it manually"
     fi
+    if ! ufw allow in on tailscale0 to any port "$STUN_PORT" proto udp >/dev/null 2>&1; then
+      warn "could not add ufw rule for tailscale0 STUN port $STUN_PORT; add it manually"
+    fi
   elif command -v iptables >/dev/null 2>&1; then
     if iptables -S INPUT 2>/dev/null | grep -qE '^-P INPUT (DROP|REJECT)'; then
       if ! iptables -C INPUT -i tailscale0 -p tcp --dport "$WEB_PORT" -j ACCEPT >/dev/null 2>&1; then
@@ -38,6 +42,13 @@ configure_firewall() {
           log "Added iptables accept rule for tailscale0 port $WEB_PORT (persist with your firewall manager)"
         else
           warn "could not add iptables rule for tailscale0 port $WEB_PORT; add it manually"
+        fi
+      fi
+      if ! iptables -C INPUT -i tailscale0 -p udp --dport "$STUN_PORT" -j ACCEPT >/dev/null 2>&1; then
+        if iptables -I INPUT 1 -i tailscale0 -p udp --dport "$STUN_PORT" -j ACCEPT >/dev/null 2>&1; then
+          log "Added iptables accept rule for tailscale0 STUN udp port $STUN_PORT (persist with your firewall manager)"
+        else
+          warn "could not add iptables rule for tailscale0 STUN port $STUN_PORT; add it manually"
         fi
       fi
     fi
@@ -295,6 +306,8 @@ CAMERA_FPS_DOWNGRADE_RATIO=0.55
 CAMERA_FPS_DOWNGRADE_WINDOWS=2
 WEB_HOST=$WEB_HOST
 WEB_PORT=$WEB_PORT
+STUN_ENABLED=1
+STUN_PORT=$STUN_PORT
 WEB_PASSWORD_HASH=$WEB_PASSWORD_HASH
 SESSION_SECRET=$SESSION_SECRET
 PY_STREAM_BASE=http://127.0.0.1:$STREAM_PORT

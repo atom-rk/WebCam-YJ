@@ -1,3 +1,4 @@
+import dgram from "node:dgram";
 import express from "express";
 import session from "express-session";
 import crypto from "node:crypto";
@@ -30,6 +31,8 @@ export function loadConfig(env = process.env) {
     loginMaxFailures: Number(env.LOGIN_MAX_FAILURES || 5),
     loginWindowMs: Number(env.LOGIN_WINDOW_MS || 15 * 60 * 1000),
     sessionCookieSecure: env.SESSION_COOKIE_SECURE === "1",
+    stunEnabled: env.STUN_ENABLED !== "0",
+    stunPort: Number(env.STUN_PORT || 3478),
   };
 }
 
@@ -122,6 +125,72 @@ function securityHeaders(_req, res, next) {
   next();
 }
 
+export function createStunServer(port = 3478) {
+  const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
+  socket.on("message", (msg, rinfo) => {
+    if (msg.length < 20) {
+      return;
+    }
+    const cookie = 0x2112a442;
+    if (msg.readUInt16BE(0) !== 0x0001 || msg.readUInt32BE(4) !== cookie) {
+      return;
+    }
+    let ip = rinfo.address;
+    if (ip.startsWith("::ffff:")) {
+      ip = ip.slice(7);
+    }
+    const parts = ip.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
+      return;
+    }
+    const transactionId = msg.subarray(8, 20);
+    const xPort = rinfo.port ^ (cookie >>> 16);
+    const ipInt = (((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0) ^ cookie;
+    const value = Buffer.alloc(8);
+    value.writeUInt16BE(0x0001, 0);
+    value.writeUInt16BE(xPort, 2);
+    value.writeUInt32BE(ipInt >>> 0, 4);
+    const attr = Buffer.alloc(4 + value.length);
+    attr.writeUInt16BE(0x0020, 0);
+    attr.writeUInt16BE(value.length, 2);
+    value.copy(attr, 4);
+    const header = Buffer.alloc(20);
+    header.writeUInt16BE(0x0101, 0);
+    header.writeUInt16BE(attr.length, 2);
+    header.writeUInt32BE(cookie, 4);
+    transactionId.copy(header, 8);
+    socket.send(Buffer.concat([header, attr]), rinfo.port, rinfo.address);
+  });
+  return new Promise((resolve, reject) => {
+    socket.once("error", reject);
+    socket.bind(port, "0.0.0.0", () => resolve(socket));
+  });
+}
+
+function buildIceServers(req, config) {
+  if (config.stunEnabled === false || !config.stunPort) {
+    return [];
+  }
+  const hostHeader = req.headers.host || "";
+  if (!hostHeader) {
+    return [];
+  }
+  let hostname = hostHeader;
+  if (hostHeader.startsWith("[")) {
+    const end = hostHeader.indexOf("]");
+    if (end > 0) {
+      hostname = hostHeader.slice(1, end);
+    }
+  } else {
+    hostname = hostHeader.split(":")[0];
+  }
+  if (!hostname) {
+    return [];
+  }
+  const urlHost = hostname.includes(":") ? "[" + hostname + "]" : hostname;
+  return [{ urls: ["stun:" + urlHost + ":" + config.stunPort] }];
+}
+
 export function createApp(config) {
   validateConfig(config);
   const app = express();
@@ -195,6 +264,7 @@ export function createApp(config) {
     res.json({
       authenticated,
       connectRetryWindowMs: config.connectRetryWindowMs,
+      iceServers: buildIceServers(req, config),
     });
   });
 
@@ -213,6 +283,7 @@ export function createApp(config) {
     return res.json({
       authenticated: true,
       connectRetryWindowMs: config.connectRetryWindowMs,
+      iceServers: buildIceServers(req, config),
     });
   });
 
@@ -380,12 +451,31 @@ export function createApp(config) {
 
 export async function startServer(config = loadConfig()) {
   const app = createApp(config);
+  let stunSocket = null;
+  if (config.stunEnabled !== false && config.stunPort) {
+    try {
+      stunSocket = await createStunServer(config.stunPort);
+      console.log("STUN server listening on udp 0.0.0.0:" + config.stunPort);
+    } catch (error) {
+      console.error("failed to start STUN server on udp " + config.stunPort + ": " + (error instanceof Error ? error.message : String(error)));
+    }
+  }
   return new Promise((resolve, reject) => {
     const server = app.listen(config.webPort, config.webHost, () => {
       console.log("web server listening on http://" + config.webHost + ":" + config.webPort);
-      resolve({ app, server });
+      resolve({ app, server, stunSocket });
     });
-    server.on("error", reject);
+    server.on("error", (error) => {
+      if (stunSocket) {
+        stunSocket.close();
+      }
+      reject(error);
+    });
+    server.on("close", () => {
+      if (stunSocket) {
+        stunSocket.close();
+      }
+    });
   });
 }
 

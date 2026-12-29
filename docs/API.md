@@ -105,6 +105,7 @@ Returns version, uptime, device path existence, camera stats (configured/active 
 ## Web gateway auth routes (Node, not proxied)
 
 - `GET /app-config`: `{"authenticated": bool, "connectRetryWindowMs": number}` — never returns token.
+  - Response includes iceServers, e.g. [{"urls":["stun:<request-host>:3478"]}], so browsers can gather a reachable srflx candidate; no secret is included.
 - `POST /login`: body `{"password": "..."}`; sets session cookie; returns `{"authenticated": true, "connectRetryWindowMs": ...}`; 401 on bad password; 429 when rate-limited.
 - `POST /logout`: destroys session.
 - All `/api/*` routes require authenticated session; otherwise 401 JSON.

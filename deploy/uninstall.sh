@@ -53,12 +53,18 @@ systemctl daemon-reload >/dev/null 2>&1 || true
 
 WEB_PORT="$(grep '^WEB_PORT=' "$CONFIG_DIR/webcam.env" 2>/dev/null | head -1 | cut -d= -f2-)"
 if [ -z "$WEB_PORT" ]; then WEB_PORT="3000"; fi
+STUN_PORT="$(grep '^STUN_PORT=' "$CONFIG_DIR/webcam.env" 2>/dev/null | head -1 | cut -d= -f2-)"
+if [ -z "$STUN_PORT" ]; then STUN_PORT="3478"; fi
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -5 | grep -qi 'Status: active'; then
   ufw --force delete allow in on tailscale0 to any port "$WEB_PORT" proto tcp >/dev/null 2>&1 || true
+  ufw --force delete allow in on tailscale0 to any port "$STUN_PORT" proto udp >/dev/null 2>&1 || true
 fi
 if command -v iptables >/dev/null 2>&1; then
   while iptables -C INPUT -i tailscale0 -p tcp --dport "$WEB_PORT" -j ACCEPT >/dev/null 2>&1; do
     iptables -D INPUT -i tailscale0 -p tcp --dport "$WEB_PORT" -j ACCEPT >/dev/null 2>&1 || break
+  done
+  while iptables -C INPUT -i tailscale0 -p udp --dport "$STUN_PORT" -j ACCEPT >/dev/null 2>&1; do
+    iptables -D INPUT -i tailscale0 -p udp --dport "$STUN_PORT" -j ACCEPT >/dev/null 2>&1 || break
   done
 fi
 

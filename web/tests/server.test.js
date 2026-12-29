@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createApp, hashPassword, verifyPassword, loadConfig } from "../server.js";
+import dgram from "node:dgram";
+import { createApp, hashPassword, verifyPassword, loadConfig, createStunServer } from "../server.js";
 
 function startHttp(server) {
   return new Promise((resolve) => {
@@ -261,4 +262,55 @@ test("loadConfig reads environment and validates required secrets", () => {
   assert.throws(() => createApp({ ...config, streamToken: "" }), /STREAM_TOKEN/);
   assert.throws(() => createApp({ ...config, sessionSecret: "" }), /SESSION_SECRET/);
   assert.throws(() => createApp({ ...config, webPasswordHash: "" }), /WEB_PASSWORD/);
+});
+
+
+test("app-config advertises STUN server based on request host", async () => {
+  const f = await makeFixture({ stunEnabled: true, stunPort: 3478 });
+  try {
+    const { response } = await f.request("/app-config");
+    const body = await response.json();
+    assert.ok(Array.isArray(body.iceServers));
+    assert.equal(body.iceServers.length, 1);
+    assert.deepEqual(body.iceServers[0].urls, ["stun:127.0.0.1:3478"]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("stun server responds with XOR-MAPPED-ADDRESS", async () => {
+  const socket = await createStunServer(0);
+  const port = socket.address().port;
+  const client = dgram.createSocket("udp4");
+  try {
+    await new Promise((resolve) => client.bind(0, "127.0.0.1", resolve));
+    const cookie = 0x2112a442;
+    const transactionId = Buffer.from("0123456789abcdef01234567", "hex");
+    const request = Buffer.alloc(20);
+    request.writeUInt16BE(0x0001, 0);
+    request.writeUInt16BE(0, 2);
+    request.writeUInt32BE(cookie, 4);
+    transactionId.copy(request, 8);
+    const response = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("stun timeout")), 2000);
+      client.once("message", (message) => {
+        clearTimeout(timer);
+        resolve(message);
+      });
+      client.send(request, port, "127.0.0.1");
+    });
+    assert.equal(response.readUInt16BE(0), 0x0101);
+    assert.equal(response.readUInt32BE(4), cookie);
+    assert.equal(response.subarray(8, 20).toString("hex"), transactionId.toString("hex"));
+    assert.equal(response.readUInt16BE(20), 0x0020);
+    assert.equal(response.readUInt16BE(24), 0x0001);
+    const mappedPort = response.readUInt16BE(26) ^ (cookie >>> 16);
+    assert.equal(mappedPort, client.address().port);
+    const mappedInt = (response.readUInt32BE(28) ^ cookie) >>> 0;
+    const mappedIp = [(mappedInt >>> 24) & 255, (mappedInt >>> 16) & 255, (mappedInt >>> 8) & 255, mappedInt & 255].join(".");
+    assert.equal(mappedIp, "127.0.0.1");
+  } finally {
+    client.close();
+    socket.close();
+  }
 });
