@@ -159,9 +159,22 @@ fi
 log "Installing OS dependencies..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq python3.13 python3.13-venv python3-pip nodejs npm ffmpeg v4l-utils alsa-utils libportaudio2 curl ca-certificates openssl >/dev/null
+MISSING_PKGS=""
+for pkg in python3.13 python3.13-venv v4l-utils libportaudio2 curl ca-certificates openssl; do
+  if ! dpkg -s "$pkg" >/dev/null 2>&1; then
+    MISSING_PKGS="$MISSING_PKGS $pkg"
+  fi
+done
+if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+  MISSING_PKGS="$MISSING_PKGS nodejs npm"
+fi
+if [ -n "$MISSING_PKGS" ]; then
+  log "Installing packages:$MISSING_PKGS"
+  apt-get install -y -qq --no-install-recommends $MISSING_PKGS >/dev/null
+fi
 
 [ -x /usr/bin/python3.13 ] || die "python3.13 not found after install"
+command -v npm >/dev/null 2>&1 || die "npm not found after install"
 SYSTEMCTL_BIN="$(command -v systemctl || true)"
 [ -n "$SYSTEMCTL_BIN" ] || SYSTEMCTL_BIN="/usr/bin/systemctl"
 NODE_BIN="$(command -v node || true)"
