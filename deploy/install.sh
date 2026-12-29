@@ -159,9 +159,13 @@ fi
 log "Installing OS dependencies..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq python3.13 python3.13-venv python3-pip nodejs npm ffmpeg v4l-utils alsa-utils libportaudio2 curl ca-certificates openssl >/dev/null
+apt-get install -y -qq python3.13 python3.13-venv python3-pip nodejs npm ffmpeg v4l-utils alsa-utils libportaudio2 curl ca-certificates openssl sudo >/dev/null
 
 [ -x /usr/bin/python3.13 ] || die "python3.13 not found after install"
+SYSTEMCTL_BIN="$(command -v systemctl || true)"
+[ -n "$SYSTEMCTL_BIN" ] || SYSTEMCTL_BIN="/usr/bin/systemctl"
+SUDO_BIN="$(command -v sudo || true)"
+[ -n "$SUDO_BIN" ] || die "sudo not found after install"
 NODE_BIN="$(command -v node || true)"
 [ -n "$NODE_BIN" ] || die "node not found after install"
 NODE_MAJOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]')"
@@ -310,6 +314,8 @@ STUN_ENABLED=1
 STUN_PORT=$STUN_PORT
 WEB_PASSWORD_HASH=$WEB_PASSWORD_HASH
 SESSION_SECRET=$SESSION_SECRET
+SYSTEMCTL_PATH=$SYSTEMCTL_BIN
+SUDO_PATH=$SUDO_BIN
 PY_STREAM_BASE=http://127.0.0.1:$STREAM_PORT
 CONNECT_RETRY_WINDOW_MS=8000
 LOGIN_MAX_FAILURES=5
@@ -332,6 +338,13 @@ render_unit() {
 }
 render_unit "$INSTALL_DIR/deploy/systemd/webcam-yj-backend.service" /etc/systemd/system/webcam-yj-backend.service
 render_unit "$INSTALL_DIR/deploy/systemd/webcam-yj-web.service" /etc/systemd/system/webcam-yj-web.service
+cat > /etc/sudoers.d/webcam-yj <<EOF
+$SERVICE_USER ALL=(root) NOPASSWD: $SYSTEMCTL_BIN restart webcam-yj-backend.service
+EOF
+chmod 440 /etc/sudoers.d/webcam-yj
+if command -v visudo >/dev/null 2>&1; then
+  visudo -cf /etc/sudoers.d/webcam-yj >/dev/null || { rm -f /etc/sudoers.d/webcam-yj; die "invalid sudoers rule generated"; }
+fi
 systemctl daemon-reload
 systemctl enable webcam-yj-backend.service webcam-yj-web.service >/dev/null
 systemctl restart webcam-yj-backend.service webcam-yj-web.service

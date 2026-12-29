@@ -103,6 +103,17 @@ Lists audio input devices from `sounddevice` with index, name, input channel cou
 Returns version, uptime, device path existence, camera stats (configured/active profile, profiles, measured_fps, frame_count, reconnect_count, profile_switches, last_error, last_frame_age_ms), audio stats, recording state, snapshot count, storage bytes and non-secret effective config. Never returns `STREAM_TOKEN` or password hashes.
 
 ## Web gateway auth routes (Node, not proxied)
+## Gateway config routes (authenticated session)
+
+### GET /api/config
+Returns current effective runtime settings and available_profiles.
+
+### PUT /api/config
+Body: {video_profile, audio_enabled, record_mode, record_segment_seconds, record_max_bytes, snapshot_quality}. Validates values, persists to DATA_DIR/settings.json (0600), and restarts webcam-yj-backend.service via restricted sudoers rule if anything changed. Response: {ok, settings, restarted, restart_error}.
+
+### PUT /api/config/password
+Body: {current_password, new_password}. Verifies current password, requires new password length 8..128, stores scrypt hash in DATA_DIR/settings.json.
+
 
 - `GET /app-config`: `{"authenticated": bool, "connectRetryWindowMs": number}` — never returns token.
   - Response includes iceServers, e.g. [{"urls":["stun:<request-host>:3478"]}], so browsers can gather a reachable srflx candidate; no secret is included.

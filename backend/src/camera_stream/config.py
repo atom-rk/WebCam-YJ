@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from functools import lru_cache
@@ -122,6 +123,15 @@ class Settings:
         return Path(self.data_dir)
 
 
+def _load_runtime_settings(data_dir: str) -> dict:
+    path = Path(data_dir) / "settings.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 @lru_cache
 def get_settings() -> Settings:
     token = os.getenv("STREAM_TOKEN", "").strip()
@@ -145,6 +155,36 @@ def get_settings() -> Settings:
     if record_mode not in {"on_demand", "continuous"}:
         raise RuntimeError("RECORD_MODE must be on_demand or continuous")
 
+    data_dir = os.getenv("DATA_DIR", "/var/lib/webcam-yj")
+    runtime = _load_runtime_settings(data_dir)
+    runtime_profile = runtime.get("video_profile")
+    if isinstance(runtime_profile, str) and runtime_profile.strip():
+        try:
+            selected_profile = parse_profile(runtime_profile)
+            profiles = tuple([selected_profile] + [item for item in profiles if item != selected_profile])
+        except ValueError:
+            pass
+
+    audio_enabled = os.getenv("AUDIO_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+    if isinstance(runtime.get("audio_enabled"), bool):
+        audio_enabled = runtime["audio_enabled"]
+
+    runtime_mode = runtime.get("record_mode")
+    if isinstance(runtime_mode, str) and runtime_mode.strip().lower() in {"on_demand", "continuous"}:
+        record_mode = runtime_mode.strip().lower()
+
+    record_segment_seconds = max(int(os.getenv("RECORD_SEGMENT_SECONDS", "120")), 10)
+    if isinstance(runtime.get("record_segment_seconds"), int):
+        record_segment_seconds = max(min(runtime["record_segment_seconds"], 3600), 10)
+
+    record_max_bytes = max(int(os.getenv("RECORD_MAX_BYTES", str(5 * 1024 * 1024 * 1024))), 10 * 1024 * 1024)
+    if isinstance(runtime.get("record_max_bytes"), int):
+        record_max_bytes = max(min(runtime["record_max_bytes"], 1024 * 1024 * 1024 * 1024), 10 * 1024 * 1024)
+
+    snapshot_quality = max(min(int(os.getenv("SNAPSHOT_QUALITY", "90")), 100), 1)
+    if isinstance(runtime.get("snapshot_quality"), int):
+        snapshot_quality = max(min(runtime["snapshot_quality"], 100), 1)
+
     return Settings(
         camera_device=os.getenv(
             "CAMERA_DEVICE",
@@ -160,7 +200,7 @@ def get_settings() -> Settings:
         ice_gather_timeout_ms=int(os.getenv("ICE_GATHER_TIMEOUT_MS", "3000")),
         idle_release_ms=int(os.getenv("IDLE_RELEASE_MS", "5000")),
         allowed_origins_raw=os.getenv("ALLOWED_ORIGINS", ""),
-        audio_enabled=os.getenv("AUDIO_ENABLED", "1").strip().lower() not in {"0", "false", "no"},
+        audio_enabled=audio_enabled,
         audio_device_name=os.getenv("AUDIO_DEVICE_NAME", "Lanseyaoji"),
         audio_device_index=audio_device_index,
         audio_sample_rate=int(os.getenv("AUDIO_SAMPLE_RATE", "48000")),
@@ -169,14 +209,14 @@ def get_settings() -> Settings:
         audio_block_duration_ms=int(os.getenv("AUDIO_BLOCK_DURATION_MS", "20")),
         stream_profiles=profiles,
         stream_max_bitrate_kbps=int(os.getenv("STREAM_MAX_BITRATE_KBPS", "4000")),
-        data_dir=os.getenv("DATA_DIR", "/var/lib/webcam-yj"),
+        data_dir=data_dir,
         record_enabled=os.getenv("RECORD_ENABLED", "1").strip().lower() not in {"0", "false", "no"},
         record_mode=record_mode,
-        record_segment_seconds=max(int(os.getenv("RECORD_SEGMENT_SECONDS", "120")), 10),
-        record_max_bytes=max(int(os.getenv("RECORD_MAX_BYTES", str(5 * 1024 * 1024 * 1024))), 10 * 1024 * 1024),
+        record_segment_seconds=record_segment_seconds,
+        record_max_bytes=record_max_bytes,
         record_video_crf=int(os.getenv("RECORD_VIDEO_CRF", "28")),
         record_video_preset=os.getenv("RECORD_VIDEO_PRESET", "ultrafast"),
-        snapshot_quality=int(os.getenv("SNAPSHOT_QUALITY", "90")),
+        snapshot_quality=snapshot_quality,
         camera_fps_downgrade_ratio=float(os.getenv("CAMERA_FPS_DOWNGRADE_RATIO", "0.55")),
         camera_fps_downgrade_windows=int(os.getenv("CAMERA_FPS_DOWNGRADE_WINDOWS", "2")),
         version=os.getenv("APP_VERSION", APP_VERSION),

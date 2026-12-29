@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import dgram from "node:dgram";
 import { createApp, hashPassword, verifyPassword, loadConfig, createStunServer } from "../server.js";
 
@@ -312,5 +315,140 @@ test("stun server responds with XOR-MAPPED-ADDRESS", async () => {
   } finally {
     client.close();
     socket.close();
+  }
+});
+
+
+test("config endpoints update runtime settings and persist to DATA_DIR", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "webcam-config-test-"));
+  const f = await makeFixture({
+    dataDir,
+    streamProfiles: ["1920x1080@30:MJPG", "1280x720@30:MJPG", "640x480@30:MJPG"],
+    defaultRecordMode: "on_demand",
+    defaultRecordSegmentSeconds: 120,
+    defaultRecordMaxBytes: 5 * 1024 * 1024 * 1024,
+    defaultSnapshotQuality: 90,
+    defaultAudioEnabled: true,
+    sudoPath: "/bin/true",
+    systemctlPath: "/bin/true",
+  });
+  try {
+    const login = await f.login("test-pass");
+    const cookie = login.cookie;
+    const initial = await f.request("/api/config", {}, cookie);
+    assert.equal(initial.response.status, 200);
+    const initialBody = await initial.response.json();
+    assert.equal(initialBody.settings.video_profile, "1920x1080@30:MJPG");
+    assert.equal(initialBody.settings.audio_enabled, true);
+    assert.equal(initialBody.settings.record_mode, "on_demand");
+    assert.deepEqual(initialBody.available_profiles, ["1920x1080@30:MJPG", "1280x720@30:MJPG", "640x480@30:MJPG"]);
+
+    const updated = await f.request(
+      "/api/config",
+      {
+        method: "PUT",
+        body: {
+          video_profile: "1280x720@30:MJPG",
+          audio_enabled: false,
+          record_mode: "continuous",
+          record_segment_seconds: 60,
+          record_max_bytes: 100 * 1024 * 1024,
+          snapshot_quality: 75,
+        },
+      },
+      cookie,
+    );
+    assert.equal(updated.response.status, 200);
+    const updatedBody = await updated.response.json();
+    assert.equal(updatedBody.ok, true);
+    assert.equal(updatedBody.restarted, true);
+    assert.equal(updatedBody.settings.video_profile, "1280x720@30:MJPG");
+    assert.equal(updatedBody.settings.audio_enabled, false);
+    assert.equal(updatedBody.settings.record_mode, "continuous");
+    assert.equal(updatedBody.settings.record_segment_seconds, 60);
+    assert.equal(updatedBody.settings.record_max_bytes, 100 * 1024 * 1024);
+    assert.equal(updatedBody.settings.snapshot_quality, 75);
+
+    const settingsFile = path.join(dataDir, "settings.json");
+    assert.equal(fs.existsSync(settingsFile), true);
+    assert.equal(fs.statSync(settingsFile).mode & 0o777, 0o600);
+    const onDisk = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    assert.equal(onDisk.video_profile, "1280x720@30:MJPG");
+
+    const invalid = await f.request(
+      "/api/config",
+      {
+        method: "PUT",
+        body: {
+          video_profile: "1920x1080@30:MJPG",
+          audio_enabled: true,
+          record_mode: "on_demand",
+          record_segment_seconds: 5,
+          record_max_bytes: 100 * 1024 * 1024,
+          snapshot_quality: 90,
+        },
+      },
+      cookie,
+    );
+    assert.equal(invalid.response.status, 400);
+    const invalidProfile = await f.request(
+      "/api/config",
+      {
+        method: "PUT",
+        body: {
+          video_profile: "999x999@99:MJPG",
+          audio_enabled: true,
+          record_mode: "on_demand",
+          record_segment_seconds: 60,
+          record_max_bytes: 100 * 1024 * 1024,
+          snapshot_quality: 90,
+        },
+      },
+      cookie,
+    );
+    assert.equal(invalidProfile.response.status, 400);
+  } finally {
+    await f.close();
+  }
+});
+
+test("password change persists override and login uses new password", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "webcam-password-test-"));
+  const f = await makeFixture({ dataDir, sudoPath: "/bin/true", systemctlPath: "/bin/true" });
+  try {
+    const login = await f.login("test-pass");
+    const cookie = login.cookie;
+
+    const wrongCurrent = await f.request(
+      "/api/config/password",
+      { method: "PUT", body: { current_password: "wrong", new_password: "new-password-123" } },
+      cookie,
+    );
+    assert.equal(wrongCurrent.response.status, 400);
+
+    const tooShort = await f.request(
+      "/api/config/password",
+      { method: "PUT", body: { current_password: "test-pass", new_password: "short" } },
+      cookie,
+    );
+    assert.equal(tooShort.response.status, 400);
+
+    const changed = await f.request(
+      "/api/config/password",
+      { method: "PUT", body: { current_password: "test-pass", new_password: "new-password-123" } },
+      cookie,
+    );
+    assert.equal(changed.response.status, 200);
+    assert.equal((await changed.response.json()).ok, true);
+
+    const logout = await f.request("/logout", { method: "POST" }, cookie);
+    assert.equal(logout.response.status, 200);
+
+    const oldLogin = await f.login("test-pass");
+    assert.equal(oldLogin.response.status, 401);
+    const newLogin = await f.login("new-password-123");
+    assert.equal(newLogin.response.status, 200);
+  } finally {
+    await f.close();
   }
 });

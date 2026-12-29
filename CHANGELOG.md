@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Chinese UI translations for all pages/messages; added Settings tab for changing admin password and runtime media/recording configuration (persisted in DATA_DIR/settings.json, backend restart via restricted sudoers rule); added focused camera capability notes (no focus control exposed by the camera).
+
 - Added built-in STUN server (UDP 3478) and iceServers discovery via app-config; fixes Chrome/Edge mDNS .local candidate failures over Tailscale. Installer opens UDP 3478 on tailscale0; uninstaller removes it.
 
 - Installer now explicitly allows the web gateway port on `tailscale0» via UFW (or iptables fallback); uninstaller removes the rule. Tailscale/LAN access documented.

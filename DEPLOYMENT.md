@@ -101,6 +101,10 @@ v4l2-ctl -d /dev/v4l/by-id/usb-FCE_V03_Lanseyaoji_200901010001-video-index0 --li
 ```
 
 ## Data management
+## 系统设置与密码修改
+
+登录后在“系统设置”页可以修改管理员密码，并调整采集分辨率、麦克风开关、录制模式、分段时长、录像磁盘配额和抓拍质量。运行时配置保存在 /var/lib/webcam-yj/settings.json（0600，由 webcam 用户读写，密码以 scrypt 哈希保存）。保存媒体配置时，Node 网关通过受限 sudoers 规则 /etc/sudoers.d/webcam-yj 执行 systemctl restart webcam-yj-backend.service 使配置生效；卸载脚本会删除该规则。
+
 
 - Recordings are stored as `YYYYMMDD-HHMMSS-manual-<id>.mp4` (on-demand) or `...-cont-<id>.mp4` (continuous segments).
 - Oldest recordings are pruned automatically when total recordings exceed `RECORD_MAX_BYTES`.

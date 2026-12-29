@@ -1,67 +1,68 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>WebCam-YJ Live View</title>
-    <link rel="stylesheet" href="/styles.css?v=3" />
+    <title>WebCam-YJ 实时画面</title>
+    <link rel="stylesheet" href="/styles.css?v=4" />
   </head>
   <body>
     <main class="shell">
       <section class="panel">
         <div class="panel-header">
           <div>
-            <p class="eyebrow">WebCam-YJ</p>
-            <h1>Lanseyaoji Camera</h1>
+            <p class="eyebrow">WebCam-YJ 边缘摄像头</p>
+            <h1>Lanseyaoji 实时监控</h1>
           </div>
-          <div id="status" class="status offline">offline</div>
+          <div id="status" class="status offline">离线</div>
         </div>
 
         <form id="login-form" class="login-form">
-          <label for="password">Admin Password</label>
+          <label for="password">管理员密码</label>
           <div class="login-row">
             <input
               id="password"
               name="password"
               type="password"
-              placeholder="Enter password"
+              placeholder="请输入管理员密码"
               autocomplete="current-password"
             />
-            <button type="submit">Sign in</button>
+            <button type="submit">登录</button>
           </div>
           <p id="login-error" class="form-error" hidden></p>
         </form>
 
         <div id="app" hidden>
           <nav class="tabs" role="tablist">
-            <button type="button" class="tab active" data-tab="live">Live</button>
-            <button type="button" class="tab" data-tab="recordings">Recordings</button>
-            <button type="button" class="tab" data-tab="snapshots">Snapshots</button>
-            <button type="button" class="tab" data-tab="debug">Debug</button>
+            <button type="button" class="tab active" data-tab="live">实时画面</button>
+            <button type="button" class="tab" data-tab="recordings">录像回放</button>
+            <button type="button" class="tab" data-tab="snapshots">抓拍相册</button>
+            <button type="button" class="tab" data-tab="debug">设备调试</button>
+            <button type="button" class="tab" data-tab="settings">系统设置</button>
           </nav>
 
           <section id="tab-live" class="tab-panel">
             <div class="player-shell">
               <video id="player" autoplay playsinline muted></video>
-              <div id="message" class="message">Ready to connect.</div>
+              <div id="message" class="message">正在准备连接...</div>
             </div>
 
             <div class="actions">
-              <button id="audio-toggle" type="button" hidden>Enable Audio</button>
-              <button id="snapshot-btn" type="button">Snapshot</button>
-              <button id="record-start" type="button">Start Recording</button>
-              <button id="record-stop" type="button" hidden>Stop Recording</button>
-              <button id="reload" type="button">Reconnect</button>
-              <button id="logout" type="button">Logout</button>
+              <button id="audio-toggle" type="button" hidden>开启声音</button>
+              <button id="snapshot-btn" type="button">抓拍</button>
+              <button id="record-start" type="button">开始录制</button>
+              <button id="record-stop" type="button" hidden>停止录制</button>
+              <button id="reload" type="button">重新连接</button>
+              <button id="logout" type="button">退出登录</button>
             </div>
 
             <div class="record-bar">
-              <label for="record-mode">Recording mode</label>
+              <label for="record-mode">录制模式</label>
               <select id="record-mode">
-                <option value="on_demand">On demand</option>
-                <option value="continuous">Continuous (segmented)</option>
+                <option value="on_demand">按需录制</option>
+                <option value="continuous">连续分段录制</option>
               </select>
-              <span id="record-status" class="pill">Idle</span>
+              <span id="record-status" class="pill">空闲</span>
             </div>
 
             <div id="stream-meta" class="meta"></div>
@@ -69,8 +70,8 @@
 
           <section id="tab-recordings" class="tab-panel" hidden>
             <div class="section-head">
-              <h2>Recordings</h2>
-              <button id="recordings-refresh" type="button">Refresh</button>
+              <h2>录像回放</h2>
+              <button id="recordings-refresh" type="button">刷新列表</button>
             </div>
             <p id="recordings-info" class="meta"></p>
             <video id="playback" class="playback" controls playsinline></video>
@@ -79,27 +80,83 @@
 
           <section id="tab-snapshots" class="tab-panel" hidden>
             <div class="section-head">
-              <h2>Snapshots</h2>
-              <button id="snapshots-refresh" type="button">Refresh</button>
+              <h2>抓拍相册</h2>
+              <button id="snapshots-refresh" type="button">刷新列表</button>
             </div>
             <div id="snapshots-grid" class="snapshot-grid"></div>
           </section>
 
           <section id="tab-debug" class="tab-panel" hidden>
             <div class="section-head">
-              <h2>Debug</h2>
-              <button id="debug-refresh" type="button">Refresh</button>
+              <h2>设备调试</h2>
+              <button id="debug-refresh" type="button">刷新信息</button>
             </div>
-            <h3>Status</h3>
+            <h3>运行状态</h3>
             <pre id="debug-status" class="code"></pre>
-            <h3>Video devices</h3>
+            <h3>视频设备</h3>
             <pre id="debug-video" class="code"></pre>
-            <h3>Audio devices</h3>
+            <h3>音频设备</h3>
             <pre id="debug-audio" class="code"></pre>
+          </section>
+
+          <section id="tab-settings" class="tab-panel" hidden>
+            <div class="section-head">
+              <h2>系统设置</h2>
+            </div>
+
+            <div class="settings-card">
+              <h3>修改登录密码</h3>
+              <form id="password-form" class="settings-form">
+                <label for="current-password">当前密码</label>
+                <input id="current-password" type="password" autocomplete="current-password" placeholder="请输入当前密码" />
+                <label for="new-password">新密码</label>
+                <input id="new-password" type="password" autocomplete="new-password" placeholder="至少 8 位" />
+                <label for="confirm-password">确认新密码</label>
+                <input id="confirm-password" type="password" autocomplete="new-password" placeholder="再次输入新密码" />
+                <div class="inline-actions">
+                  <button id="password-submit" type="submit">修改密码</button>
+                </div>
+                <p id="password-message" class="status-message"></p>
+              </form>
+            </div>
+
+            <div class="settings-card">
+              <h3>媒体与录制配置</h3>
+              <form id="settings-form" class="settings-form">
+                <label for="set-video-profile">采集分辨率与帧率</label>
+                <select id="set-video-profile"></select>
+
+                <label class="checkbox-row" for="set-audio-enabled">
+                  <input id="set-audio-enabled" type="checkbox" />
+                  <span>启用麦克风采集</span>
+                </label>
+
+                <label for="set-record-mode">默认录制模式</label>
+                <select id="set-record-mode">
+                  <option value="on_demand">按需录制</option>
+                  <option value="continuous">连续分段录制</option>
+                </select>
+
+                <label for="set-segment-seconds">连续录制分段时长（秒，10–3600）</label>
+                <input id="set-segment-seconds" type="number" min="10" max="3600" step="1" />
+
+                <label for="set-record-max-mb">录像磁盘配额（MB，至少 10）</label>
+                <input id="set-record-max-mb" type="number" min="10" step="1" />
+
+                <label for="set-snapshot-quality">抓拍 JPEG 质量（1–100）</label>
+                <input id="set-snapshot-quality" type="number" min="1" max="100" step="1" />
+
+                <div class="inline-actions">
+                  <button id="settings-submit" type="submit">保存配置</button>
+                </div>
+                <p class="form-hint">保存后后端服务会自动重启以应用新配置，实时画面会短暂断开并自动重连。</p>
+                <p id="settings-message" class="status-message"></p>
+              </form>
+            </div>
           </section>
         </div>
       </section>
     </main>
-    <script type="module" src="/app.js?v=3"></script>
+    <script type="module" src="/app.js?v=4"></script>
   </body>
 </html>

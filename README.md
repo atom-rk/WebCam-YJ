@@ -77,6 +77,7 @@ node --input-type=module -e "import {hashPassword} from './server.js'; console.l
 - **Recording**: on-demand or continuous segmented MP4 (H.264 + AAC), configurable segment length and disk quota with oldest-file pruning. Recording uses a bounded queue and runs in a dedicated writer thread so live streaming is prioritized.
 - **Playback**: in-browser playback with HTTP Range support, download and delete.
 - **Device/debug**: video device formats/modes (via `v4l2-ctl`), audio input list, effective/configured profiles, actual FPS, reconnect/profile-switch counters, storage usage, service version.
+- **中文界面与系统设置**：Web 前端已中文化，新增“系统设置”页支持修改登录密码、切换采集分辨率配置、启用/停用麦克风、默认录制模式、连续录制分段时长、录像磁盘配额和抓拍 JPEG 质量；保存后后端自动重启生效。
 
 ## Security model
 
@@ -107,3 +108,7 @@ cd backend
 - `SECURITY.md`: security notes and secret handling
 - `docs/API.md`: backend API reference (proxied by Node under `/api/...`)
 - `ARCHITECTURE.md`: original design notes
+
+## 摄像头能力说明
+
+FCE V03 Lanseyaoji 通过 UVC 暴露的控制项包括 brightness/contrast/saturation/hue/gamma/sharpness/backlight_compensation、white_balance、exposure、pan/tilt_absolute 和 zoom_absolute(0-3)，没有 focus_absolute/focus_auto 控制项，即硬件/固件未提供电子对焦接口，通常为定焦镜头；因此 Web 端目前无法调焦距。

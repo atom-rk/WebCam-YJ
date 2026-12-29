@@ -24,12 +24,36 @@ const debugStatusEl = document.querySelector("#debug-status");
 const debugVideoEl = document.querySelector("#debug-video");
 const debugAudioEl = document.querySelector("#debug-audio");
 const debugRefreshButton = document.querySelector("#debug-refresh");
+const passwordForm = document.querySelector("#password-form");
+const currentPasswordInput = document.querySelector("#current-password");
+const newPasswordInput = document.querySelector("#new-password");
+const confirmPasswordInput = document.querySelector("#confirm-password");
+const passwordSubmitButton = document.querySelector("#password-submit");
+const passwordMessageEl = document.querySelector("#password-message");
+const settingsForm = document.querySelector("#settings-form");
+const videoProfileSelect = document.querySelector("#set-video-profile");
+const audioEnabledCheckbox = document.querySelector("#set-audio-enabled");
+const settingsRecordModeSelect = document.querySelector("#set-record-mode");
+const segmentSecondsInput = document.querySelector("#set-segment-seconds");
+const recordMaxMbInput = document.querySelector("#set-record-max-mb");
+const snapshotQualityInput = document.querySelector("#set-snapshot-quality");
+const settingsSubmitButton = document.querySelector("#settings-submit");
+const settingsMessageEl = document.querySelector("#settings-message");
 const tabButtons = Array.from(document.querySelectorAll(".tab"));
 const tabPanels = {
   live: document.querySelector("#tab-live"),
   recordings: document.querySelector("#tab-recordings"),
   snapshots: document.querySelector("#tab-snapshots"),
   debug: document.querySelector("#tab-debug"),
+  settings: document.querySelector("#tab-settings"),
+};
+
+const STATUS_LABELS = {
+  live: "直播中",
+  connecting: "连接中",
+  reconnecting: "重连中",
+  offline: "离线",
+  "connecting-fallback": "连接中（网络回退）",
 };
 
 const state = {
@@ -47,17 +71,32 @@ const state = {
 };
 
 function setStatus(value) {
-  statusEl.textContent = value;
   const className = value.startsWith("connecting (")
     ? "connecting-fallback"
     : value.startsWith("connecting")
       ? "connecting"
       : value;
+  statusEl.textContent = STATUS_LABELS[className] || value;
   statusEl.className = "status " + className;
 }
 
 function setMessage(value) {
   messageEl.textContent = value;
+}
+
+function friendlyError(message) {
+  if (!message) {
+    return "操作失败";
+  }
+  const map = {
+    "Invalid password": "密码错误",
+    "Too many login attempts. Try again later.": "尝试次数过多，请稍后再试",
+    "not authenticated": "未登录或登录状态已过期",
+    "backend unavailable": "后端服务暂不可用",
+    "recording not found": "录像不存在",
+    "snapshot not found": "抓拍不存在",
+  };
+  return map[message] || String(message);
 }
 
 function formatBytes(value) {
@@ -72,7 +111,13 @@ function formatTime(value) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString();
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function formatProfileLabel(label) {
+  const match = /^(\d+)x(\d+)@(\d+):(.+)$/.exec(label);
+  if (!match) return label;
+  return match[1] + "×" + match[2] + " @ " + match[3] + "fps " + match[4];
 }
 
 async function apiFetch(path, options = {}) {
@@ -86,7 +131,7 @@ async function apiFetch(path, options = {}) {
   });
   if (response.status === 401) {
     showSignedOut();
-    throw new Error("Not authenticated");
+    throw new Error("未登录或登录状态已过期");
   }
   return response;
 }
@@ -100,8 +145,11 @@ async function apiJson(path, options = {}) {
     data = null;
   }
   if (!response.ok) {
-    const detail = data && (data.detail || data.error);
-    throw new Error(detail ? String(detail) : "Request failed (" + response.status + ")");
+    const detail = data && (data.error || data.detail);
+    const message = Array.isArray(detail)
+      ? detail.map((item) => item.msg || JSON.stringify(item)).join("; ")
+      : detail;
+    throw new Error(friendlyError(message || ("请求失败（" + response.status + "）")));
   }
   return data;
 }
@@ -184,22 +232,22 @@ async function enableAudioPlayback() {
   videoEl.muted = false;
   try {
     await videoEl.play();
-    audioToggleButton.textContent = "Audio Enabled";
+    audioToggleButton.textContent = "声音已开启";
   } catch (_error) {
     videoEl.muted = true;
-    audioToggleButton.textContent = "Retry Audio";
+    audioToggleButton.textContent = "重试开启声音";
   }
 }
 
 function updateAudioControls() {
   if (!state.audioAvailable) {
     audioToggleButton.hidden = true;
-    audioToggleButton.textContent = "Enable Audio";
+    audioToggleButton.textContent = "开启声音";
     return;
   }
 
   audioToggleButton.hidden = false;
-  audioToggleButton.textContent = state.audioUnlocked ? "Audio Enabled" : "Enable Audio";
+  audioToggleButton.textContent = state.audioUnlocked ? "声音已开启" : "开启声音";
 }
 
 function ensureVideoPlayback() {
@@ -213,7 +261,7 @@ function ensureVideoPlayback() {
   if (promise && typeof promise.catch === "function") {
     promise.catch(() => {
       if (!state.audioUnlocked) {
-        setMessage("Autoplay was blocked. Click Enable Audio or Reconnect to start playback.");
+        setMessage("浏览器阻止了自动播放，请点击“开启声音”或“重新连接”启动画面。");
       }
     });
   }
@@ -222,13 +270,13 @@ function ensureVideoPlayback() {
 async function refreshStreamMeta() {
   try {
     const meta = await apiJson("/api/stream-meta");
-    const configured = meta.configured_width + "x" + meta.configured_height + "@" + meta.configured_fps;
-    const active = meta.width + "x" + meta.height + "@" + meta.fps + " " + meta.fourcc;
+    const configured = meta.configured_width + "×" + meta.configured_height + "@" + meta.configured_fps;
+    const active = meta.width + "×" + meta.height + "@" + meta.fps + " " + meta.fourcc;
     streamMetaEl.textContent =
-      "Device: " + meta.device_name +
-      " | Active: " + active +
-      " | Configured: " + configured +
-      " | Profiles: " + (meta.profiles || []).join(" > ");
+      "设备：" + meta.device_name +
+      " | 当前生效：" + active +
+      " | 配置：" + configured +
+      " | 降级序列：" + (meta.profiles || []).join(" > ");
   } catch (_error) {
     streamMetaEl.textContent = "";
   }
@@ -243,7 +291,7 @@ async function startStream(attempt = 0) {
   state.connecting = true;
   await cleanupPeer();
   setStatus(attempt > 0 ? "reconnecting" : "connecting");
-  setMessage("Negotiating camera stream...");
+  setMessage("正在协商摄像头画面...");
 
   const pc = new RTCPeerConnection({ iceServers: state.config?.iceServers || [] });
   state.currentPc = pc;
@@ -274,11 +322,11 @@ async function startStream(attempt = 0) {
       if (state.audioAvailable) {
         setMessage(
           state.audioUnlocked
-            ? "Live camera stream with audio connected."
-            : "Live camera stream connected. Video playing muted; click Enable Audio to unmute.",
+            ? "实时画面已连接，声音已开启。"
+            : "实时画面已连接（当前静音）。点击“开启声音”可取消静音。",
         );
       } else {
-        setMessage("Live camera stream connected. Audio unavailable; video only.");
+        setMessage("实时画面已连接，音频不可用，仅播放画面。");
       }
       state.connecting = false;
       ensureVideoPlayback();
@@ -291,11 +339,11 @@ async function startStream(attempt = 0) {
       state.connecting = false;
       if (attempt < 1) {
         setStatus("reconnecting");
-        setMessage("Connection dropped. Retrying once...");
+        setMessage("连接断开，正在重试一次...");
         await startStream(attempt + 1);
       } else {
         setStatus("offline");
-        setMessage("Stream connection failed. Refresh or reconnect to retry.");
+        setMessage("连接失败，请刷新页面或点击“重新连接”重试。");
       }
     }
   };
@@ -315,7 +363,7 @@ async function startStream(attempt = 0) {
     });
 
     if (!response.ok) {
-      throw new Error("stream offer failed (" + response.status + ")");
+      throw new Error("推流协商失败（" + response.status + "）");
     }
 
     const answer = await response.json();
@@ -327,20 +375,20 @@ async function startStream(attempt = 0) {
     await pc.setRemoteDescription(answer);
 
     if (answer.partial_candidates) {
-      setStatus("connecting (network fallback)");
-      setMessage("Candidate gathering timed out. Waiting for the connection to recover...");
+      setStatus("connecting-fallback");
+      setMessage("候选地址收集超时，正在等待网络恢复...");
       clearRetryTimer();
       state.retryTimer = window.setTimeout(async () => {
         if (pc === state.currentPc && !isConnectedState(pc)) {
           state.connecting = false;
           if (attempt < 1) {
             setStatus("reconnecting");
-            setMessage("Fallback attempt timed out. Retrying once...");
+            setMessage("回退连接超时，正在重试一次...");
             await startStream(attempt + 1);
           } else {
             await cleanupPeer();
             setStatus("offline");
-            setMessage("Network fallback failed. Refresh or reconnect to retry.");
+            setMessage("网络回退连接失败，请刷新页面或点击“重新连接”重试。");
           }
         }
       }, state.config?.connectRetryWindowMs || 8000);
@@ -350,7 +398,7 @@ async function startStream(attempt = 0) {
       await cleanupPeer(pc);
       if (state.authenticated) {
         setStatus("offline");
-        setMessage(error instanceof Error ? error.message : "Failed to start stream.");
+        setMessage(error instanceof Error ? error.message : "启动画面失败。");
       }
       state.connecting = false;
     }
@@ -368,24 +416,26 @@ function updateRecordingControls() {
   recordStopButton.hidden = !recording;
   recordStatusEl.classList.toggle("recording", recording);
   if (recording) {
-    let text = "Recording (" + (recState.active_mode || recState.mode) + ")";
+    const modeLabel = (recState.active_mode || recState.mode) === "continuous" ? "连续录制" : "按需录制";
+    let text = "录制中（" + modeLabel + "）";
     if (recState.active_name) text += " · " + recState.active_name;
     if (recState.active_bytes) text += " · " + formatBytes(recState.active_bytes);
     if (recState.mode === "continuous" && recState.segment_seconds) {
-      text += " · " + recState.segment_seconds + "s segments";
+      text += " · 每 " + recState.segment_seconds + " 秒分段";
     }
     recordStatusEl.textContent = text;
   } else {
-    recordStatusEl.textContent = recState.mode === "continuous" ? "Idle (continuous mode)" : "Idle";
+    recordStatusEl.textContent = recState.mode === "continuous" ? "空闲（连续录制模式）" : "空闲";
   }
   const used = recState.recordings_bytes || 0;
   const max = recState.max_bytes || 0;
+  const modeText = recState.mode === "continuous" ? "连续分段录制" : "按需录制";
   recordingsInfoEl.textContent =
-    "Mode: " + (recState.mode || "-") +
-    " | Recording: " + (recording ? "yes" : "no") +
-    " | Used: " + formatBytes(used) +
+    "录制模式：" + modeText +
+    " | 当前是否录制：" + (recording ? "是" : "否") +
+    " | 已用空间：" + formatBytes(used) +
     (max > 0 ? " / " + formatBytes(max) : "") +
-    (recState.last_error ? " | Last error: " + recState.last_error : "");
+    (recState.last_error ? " | 最近错误：" + recState.last_error : "");
 }
 
 function renderRecordings() {
@@ -395,20 +445,20 @@ function renderRecordings() {
   if (items.length === 0) {
     const empty = document.createElement("li");
     empty.className = "empty";
-    empty.textContent = "No recordings yet.";
+    empty.textContent = "暂无录像文件。";
     recordingsListEl.appendChild(empty);
     return;
   }
   for (const item of items) {
     const li = document.createElement("li");
     const info = document.createElement("span");
-    info.textContent = item.name + " · " + formatTime(item.created_at) + " · " + formatBytes(item.size) + (item.active ? " · recording" : "");
+    info.textContent = item.name + " · " + formatTime(item.created_at) + " · " + formatBytes(item.size) + (item.active ? " · 录制中" : "");
     const actions = document.createElement("span");
     actions.className = "item-actions";
 
     const playButton = document.createElement("button");
     playButton.type = "button";
-    playButton.textContent = "Play";
+    playButton.textContent = "回放";
     playButton.disabled = item.active === true;
     playButton.addEventListener("click", () => {
       playbackEl.src = "/api/recordings/" + encodeURIComponent(item.name);
@@ -418,15 +468,15 @@ function renderRecordings() {
     const downloadLink = document.createElement("a");
     downloadLink.href = "/api/recordings/" + encodeURIComponent(item.name);
     downloadLink.download = item.name;
-    downloadLink.textContent = "Download";
+    downloadLink.textContent = "下载";
 
     const deleteButton = document.createElement("button");
     deleteButton.type = "button";
     deleteButton.className = "danger";
-    deleteButton.textContent = "Delete";
+    deleteButton.textContent = "删除";
     deleteButton.disabled = item.active === true;
     deleteButton.addEventListener("click", async () => {
-      if (!window.confirm("Delete recording " + item.name + "?")) return;
+      if (!window.confirm("确定删除录像 " + item.name + " 吗？")) return;
       try {
         await apiJson("/api/recordings/" + encodeURIComponent(item.name), { method: "DELETE" });
         if (playbackEl.src.endsWith(encodeURIComponent(item.name))) {
@@ -435,7 +485,7 @@ function renderRecordings() {
         }
         await refreshRecordings();
       } catch (error) {
-        window.alert(error instanceof Error ? error.message : "Delete failed");
+        window.alert(error instanceof Error ? error.message : "删除失败");
       }
     });
 
@@ -470,7 +520,7 @@ function renderSnapshots(items) {
   if (!items || items.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = "No snapshots yet.";
+    empty.textContent = "暂无抓拍图片。";
     snapshotsGridEl.appendChild(empty);
     return;
   }
@@ -492,19 +542,19 @@ function renderSnapshots(items) {
     const link = document.createElement("a");
     link.href = "/api/snapshots/" + encodeURIComponent(item.name);
     link.download = item.name;
-    link.textContent = "Download";
+    link.textContent = "下载";
 
     const deleteButton = document.createElement("button");
     deleteButton.type = "button";
     deleteButton.className = "danger";
-    deleteButton.textContent = "Delete";
+    deleteButton.textContent = "删除";
     deleteButton.addEventListener("click", async () => {
-      if (!window.confirm("Delete snapshot " + item.name + "?")) return;
+      if (!window.confirm("确定删除抓拍 " + item.name + " 吗？")) return;
       try {
         await apiJson("/api/snapshots/" + encodeURIComponent(item.name), { method: "DELETE" });
         await refreshSnapshots();
       } catch (error) {
-        window.alert(error instanceof Error ? error.message : "Delete failed");
+        window.alert(error instanceof Error ? error.message : "删除失败");
       }
     });
 
@@ -524,7 +574,7 @@ async function refreshSnapshots() {
 }
 
 async function refreshDebug() {
-  debugStatusEl.textContent = "Loading...";
+  debugStatusEl.textContent = "加载中...";
   const [statusResult, videoResult, audioResult] = await Promise.allSettled([
     apiJson("/api/debug/status"),
     apiJson("/api/devices/video"),
@@ -544,6 +594,33 @@ async function refreshDebug() {
       : String(audioResult.reason);
 }
 
+async function loadSettingsForm() {
+  try {
+    const data = await apiJson("/api/config");
+    videoProfileSelect.innerHTML = "";
+    for (const profile of data.available_profiles || []) {
+      const option = document.createElement("option");
+      option.value = profile;
+      option.textContent = formatProfileLabel(profile);
+      videoProfileSelect.appendChild(option);
+    }
+    const settings = data.settings || {};
+    if (settings.video_profile) {
+      videoProfileSelect.value = settings.video_profile;
+    }
+    audioEnabledCheckbox.checked = settings.audio_enabled === true;
+    settingsRecordModeSelect.value = settings.record_mode || "on_demand";
+    segmentSecondsInput.value = settings.record_segment_seconds || 120;
+    recordMaxMbInput.value = Math.max(10, Math.round((settings.record_max_bytes || 0) / (1024 * 1024)));
+    snapshotQualityInput.value = settings.snapshot_quality || 90;
+    settingsMessageEl.textContent = "";
+    settingsMessageEl.className = "status-message";
+  } catch (error) {
+    settingsMessageEl.textContent = error instanceof Error ? error.message : "加载配置失败";
+    settingsMessageEl.className = "status-message error";
+  }
+}
+
 async function refreshActiveTab() {
   try {
     if (state.activeTab === "recordings") {
@@ -552,12 +629,14 @@ async function refreshActiveTab() {
       await refreshSnapshots();
     } else if (state.activeTab === "debug") {
       await refreshDebug();
+    } else if (state.activeTab === "settings") {
+      await loadSettingsForm();
     } else {
       await refreshStreamMeta();
     }
   } catch (error) {
     if (state.authenticated) {
-      setMessage(error instanceof Error ? error.message : "Request failed");
+      setMessage(error instanceof Error ? error.message : "请求失败");
     }
   }
 }
@@ -583,7 +662,7 @@ function showSignedOut() {
   appEl.hidden = true;
   loginForm.hidden = false;
   setStatus("offline");
-  setMessage("Sign in to start the stream.");
+  setMessage("请登录后开始查看实时画面。");
   playbackEl.pause();
   playbackEl.removeAttribute("src");
 }
@@ -593,11 +672,14 @@ async function enterApp() {
   loginErrorEl.hidden = true;
   loginForm.hidden = true;
   appEl.hidden = false;
-  setMessage("Ready to connect.");
+  setMessage("正在准备连接...");
   startPolling();
   await refreshStreamMeta();
   await startStream();
   await refreshRecordingState().catch(() => {});
+  if (state.activeTab === "settings") {
+    await loadSettingsForm();
+  }
 }
 
 async function syncUi() {
@@ -614,7 +696,7 @@ loginForm.addEventListener("submit", async (event) => {
   loginErrorEl.hidden = true;
   const password = passwordInput.value.trim();
   if (!password) {
-    loginErrorEl.textContent = "Password is required.";
+    loginErrorEl.textContent = "请输入管理员密码。";
     loginErrorEl.hidden = false;
     return;
   }
@@ -626,14 +708,13 @@ loginForm.addEventListener("submit", async (event) => {
       body: JSON.stringify({ password }),
     });
     if (!response.ok) {
-      let detail = "Login failed.";
-      try {
-        const body = await response.json();
-        if (body && body.error) detail = body.error;
-      } catch (_error) {
-        detail = "Login failed (" + response.status + ").";
+      if (response.status === 401) {
+        loginErrorEl.textContent = "密码错误，请重试。";
+      } else if (response.status === 429) {
+        loginErrorEl.textContent = "尝试次数过多，请稍后再试。";
+      } else {
+        loginErrorEl.textContent = "登录失败（" + response.status + "）。";
       }
-      loginErrorEl.textContent = detail;
       loginErrorEl.hidden = false;
       return;
     }
@@ -641,7 +722,7 @@ loginForm.addEventListener("submit", async (event) => {
     state.config = await fetchConfig();
     await enterApp();
   } catch (_error) {
-    loginErrorEl.textContent = "Login request failed.";
+    loginErrorEl.textContent = "登录请求失败，请检查网络连接。";
     loginErrorEl.hidden = false;
   }
 });
@@ -654,7 +735,7 @@ reloadButton.addEventListener("click", async () => {
 audioToggleButton.addEventListener("click", async () => {
   await enableAudioPlayback();
   if (state.currentPc && isConnectedState(state.currentPc) && state.audioAvailable) {
-    setMessage("Live camera stream with audio connected.");
+    setMessage("实时画面已连接，声音已开启。");
   }
 });
 
@@ -670,12 +751,12 @@ snapshotButton.addEventListener("click", async () => {
       method: "POST",
       body: JSON.stringify({ label: "manual" }),
     });
-    setMessage("Snapshot saved: " + data.item.name);
+    setMessage("抓拍已保存：" + data.item.name);
     if (state.activeTab === "snapshots") {
       await refreshSnapshots();
     }
   } catch (error) {
-    setMessage("Snapshot failed: " + (error instanceof Error ? error.message : "unknown error"));
+    setMessage("抓拍失败：" + (error instanceof Error ? error.message : "未知错误"));
   } finally {
     snapshotButton.disabled = false;
   }
@@ -689,9 +770,9 @@ recordStartButton.addEventListener("click", async () => {
       body: JSON.stringify({ mode }),
     });
     await refreshRecordingState();
-    setMessage("Recording started.");
+    setMessage("已开始录制。");
   } catch (error) {
-    setMessage("Start recording failed: " + (error instanceof Error ? error.message : "unknown error"));
+    setMessage("开始录制失败：" + (error instanceof Error ? error.message : "未知错误"));
   }
 });
 
@@ -701,9 +782,9 @@ recordStopButton.addEventListener("click", async () => {
     await apiJson("/api/recordings/stop", { method: "POST" });
     await refreshRecordingState();
     await refreshRecordings().catch(() => {});
-    setMessage("Recording stopped.");
+    setMessage("录制已停止。");
   } catch (error) {
-    setMessage("Stop recording failed: " + (error instanceof Error ? error.message : "unknown error"));
+    setMessage("停止录制失败：" + (error instanceof Error ? error.message : "未知错误"));
   } finally {
     recordStopButton.disabled = false;
   }
@@ -718,35 +799,133 @@ recordModeSelect.addEventListener("change", async () => {
     });
     await refreshRecordingState();
     if (mode === "continuous") {
-      setMessage("Continuous recording mode enabled.");
+      setMessage("已切换为连续分段录制模式。");
     } else {
-      setMessage("On-demand recording mode enabled.");
+      setMessage("已切换为按需录制模式。");
     }
   } catch (error) {
-    setMessage("Change mode failed: " + (error instanceof Error ? error.message : "unknown error"));
+    setMessage("切换录制模式失败：" + (error instanceof Error ? error.message : "未知错误"));
   }
 });
 
 recordingsRefreshButton.addEventListener("click", () => {
   refreshRecordings().catch((error) => {
-    recordingsInfoEl.textContent = error instanceof Error ? error.message : "Refresh failed";
+    recordingsInfoEl.textContent = error instanceof Error ? error.message : "刷新失败";
   });
 });
 
 snapshotsRefreshButton.addEventListener("click", () => {
   refreshSnapshots().catch((error) => {
-    snapshotsGridEl.textContent = error instanceof Error ? error.message : "Refresh failed";
+    snapshotsGridEl.textContent = error instanceof Error ? error.message : "刷新失败";
   });
 });
 
 debugRefreshButton.addEventListener("click", () => {
   refreshDebug().catch((error) => {
-    debugStatusEl.textContent = error instanceof Error ? error.message : "Refresh failed";
+    debugStatusEl.textContent = error instanceof Error ? error.message : "刷新失败";
   });
 });
 
 for (const button of tabButtons) {
   button.addEventListener("click", () => selectTab(button.dataset.tab));
 }
+
+passwordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  passwordMessageEl.className = "status-message";
+  const currentPassword = currentPasswordInput.value;
+  const newPassword = newPasswordInput.value;
+  const confirmPassword = confirmPasswordInput.value;
+  if (!currentPassword) {
+    passwordMessageEl.textContent = "请输入当前密码。";
+    passwordMessageEl.className = "status-message error";
+    return;
+  }
+  if (newPassword.length < 8) {
+    passwordMessageEl.textContent = "新密码至少需要 8 位。";
+    passwordMessageEl.className = "status-message error";
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    passwordMessageEl.textContent = "两次输入的新密码不一致。";
+    passwordMessageEl.className = "status-message error";
+    return;
+  }
+  passwordSubmitButton.disabled = true;
+  try {
+    await apiJson("/api/config/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+    passwordForm.reset();
+    passwordMessageEl.textContent = "密码修改成功，下次登录请使用新密码。";
+    passwordMessageEl.className = "status-message success";
+  } catch (error) {
+    passwordMessageEl.textContent = error instanceof Error ? error.message : "修改密码失败";
+    passwordMessageEl.className = "status-message error";
+  } finally {
+    passwordSubmitButton.disabled = false;
+  }
+});
+
+settingsForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  settingsMessageEl.className = "status-message";
+  const segmentSeconds = Number(segmentSecondsInput.value);
+  const maxMb = Number(recordMaxMbInput.value);
+  const snapshotQuality = Number(snapshotQualityInput.value);
+  if (!Number.isInteger(segmentSeconds) || segmentSeconds < 10 || segmentSeconds > 3600) {
+    settingsMessageEl.textContent = "连续录制分段时长需为 10 到 3600 之间的整数。";
+    settingsMessageEl.className = "status-message error";
+    return;
+  }
+  if (!Number.isFinite(maxMb) || maxMb < 10) {
+    settingsMessageEl.textContent = "录像磁盘配额至少为 10 MB。";
+    settingsMessageEl.className = "status-message error";
+    return;
+  }
+  if (!Number.isInteger(snapshotQuality) || snapshotQuality < 1 || snapshotQuality > 100) {
+    settingsMessageEl.textContent = "抓拍质量需为 1 到 100 之间的整数。";
+    settingsMessageEl.className = "status-message error";
+    return;
+  }
+  settingsSubmitButton.disabled = true;
+  settingsMessageEl.textContent = "正在保存配置...";
+  try {
+    const result = await apiJson("/api/config", {
+      method: "PUT",
+      body: JSON.stringify({
+        video_profile: videoProfileSelect.value,
+        audio_enabled: audioEnabledCheckbox.checked,
+        record_mode: settingsRecordModeSelect.value,
+        record_segment_seconds: segmentSeconds,
+        record_max_bytes: Math.round(maxMb * 1024 * 1024),
+        snapshot_quality: snapshotQuality,
+      }),
+    });
+    if (result.restarted) {
+      settingsMessageEl.textContent = "配置已保存，后端服务正在重启，实时画面将自动重连...";
+      settingsMessageEl.className = "status-message success";
+      await new Promise((resolve) => window.setTimeout(resolve, 2500));
+      state.connecting = false;
+      await cleanupPeer();
+      await startStream();
+      await refreshStreamMeta();
+      await refreshRecordingState().catch(() => {});
+      settingsMessageEl.textContent = "配置已保存并已应用。";
+    } else if (result.restart_error) {
+      settingsMessageEl.textContent = "配置已保存，但自动重启后端服务失败：" + result.restart_error;
+      settingsMessageEl.className = "status-message error";
+    } else {
+      settingsMessageEl.textContent = "配置已保存（无变更，无需重启）。";
+      settingsMessageEl.className = "status-message success";
+    }
+  } catch (error) {
+    settingsMessageEl.textContent = error instanceof Error ? error.message : "保存配置失败";
+    settingsMessageEl.className = "status-message error";
+  } finally {
+    settingsSubmitButton.disabled = false;
+  }
+});
 
 await syncUi();

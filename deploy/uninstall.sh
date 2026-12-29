@@ -49,6 +49,7 @@ log "Stopping and disabling services..."
 systemctl stop webcam-yj-backend webcam-yj-web >/dev/null 2>&1 || true
 systemctl disable webcam-yj-backend webcam-yj-web >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/webcam-yj-backend.service /etc/systemd/system/webcam-yj-web.service
+rm -f /etc/sudoers.d/webcam-yj
 systemctl daemon-reload >/dev/null 2>&1 || true
 
 WEB_PORT="$(grep '^WEB_PORT=' "$CONFIG_DIR/webcam.env" 2>/dev/null | head -1 | cut -d= -f2-)"

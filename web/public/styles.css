@@ -368,3 +368,72 @@ video {
     align-items: stretch;
   }
 }
+
+.settings-card {
+  margin-top: 1rem;
+  padding: 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.settings-card h3 {
+  margin: 0 0 0.8rem;
+  font-size: 1.05rem;
+}
+
+.settings-form {
+  display: grid;
+  gap: 0.55rem;
+  max-width: 620px;
+}
+
+.settings-form label {
+  margin: 0.35rem 0 0;
+}
+
+.settings-form input:not([type="checkbox"]),
+.settings-form select {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.65rem !important;
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  width: auto;
+  padding: 0;
+}
+
+.inline-actions {
+  margin-top: 0.7rem;
+}
+
+.form-hint {
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.status-message {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  min-height: 1.2em;
+}
+
+.status-message.success {
+  color: var(--ok);
+}
+
+.status-message.error {
+  color: var(--danger);
+}
+

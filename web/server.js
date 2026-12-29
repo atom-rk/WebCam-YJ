@@ -2,7 +2,9 @@ import dgram from "node:dgram";
 import express from "express";
 import session from "express-session";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
+import { execFile } from "node:child_process";
 import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -33,6 +35,18 @@ export function loadConfig(env = process.env) {
     sessionCookieSecure: env.SESSION_COOKIE_SECURE === "1",
     stunEnabled: env.STUN_ENABLED !== "0",
     stunPort: Number(env.STUN_PORT || 3478),
+    dataDir: env.DATA_DIR || "/var/lib/webcam-yj",
+    streamProfiles: (env.STREAM_PROFILES || "1920x1080@30:MJPG,1920x1080@25:MJPG,1280x720@30:MJPG,1280x720@25:MJPG,640x480@30:MJPG,640x480@30:YUYV")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+    defaultAudioEnabled: env.AUDIO_ENABLED !== "0",
+    defaultRecordMode: env.RECORD_MODE === "continuous" ? "continuous" : "on_demand",
+    defaultRecordSegmentSeconds: Number(env.RECORD_SEGMENT_SECONDS || 120),
+    defaultRecordMaxBytes: Number(env.RECORD_MAX_BYTES || 5 * 1024 * 1024 * 1024),
+    defaultSnapshotQuality: Number(env.SNAPSHOT_QUALITY || 90),
+    systemctlPath: env.SYSTEMCTL_PATH || "/usr/bin/systemctl",
+    sudoPath: env.SUDO_PATH || "/usr/bin/sudo",
   };
 }
 
@@ -167,6 +181,103 @@ export function createStunServer(port = 3478) {
   });
 }
 
+function runtimeSettingsPath(config) {
+  if (!config.dataDir) {
+    return null;
+  }
+  return path.join(config.dataDir, "settings.json");
+}
+
+function readRuntimeSettings(config) {
+  const filePath = runtimeSettingsPath(config);
+  if (!filePath) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (_error) {
+    return {};
+  }
+}
+
+function writeRuntimeSettings(config, data) {
+  const filePath = runtimeSettingsPath(config);
+  if (!filePath) {
+    throw new Error("DATA_DIR is not configured");
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tempPath = filePath + ".tmp." + process.pid + "." + Date.now();
+  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.renameSync(tempPath, filePath);
+  try {
+    fs.chmodSync(filePath, 0o600);
+  } catch (_error) {
+    // ignore chmod failure on unusual filesystems
+  }
+}
+
+function effectivePasswordConfig(config) {
+  const runtime = readRuntimeSettings(config);
+  if (typeof runtime.admin_password_hash === "string" && runtime.admin_password_hash) {
+    return { ...config, webPasswordHash: runtime.admin_password_hash, webPassword: "" };
+  }
+  return config;
+}
+
+function availableProfiles(config) {
+  if (Array.isArray(config.streamProfiles) && config.streamProfiles.length > 0) {
+    return config.streamProfiles;
+  }
+  return [
+    "1920x1080@30:MJPG",
+    "1920x1080@25:MJPG",
+    "1280x720@30:MJPG",
+    "1280x720@25:MJPG",
+    "640x480@30:MJPG",
+    "640x480@30:YUYV",
+  ];
+}
+
+function clampInt(value, fallback, min, max) {
+  const num = Number.isFinite(Number(value)) ? Math.trunc(Number(value)) : fallback;
+  return Math.min(Math.max(num, min), max);
+}
+
+function effectiveSettings(config) {
+  const profiles = availableProfiles(config);
+  const runtime = readRuntimeSettings(config);
+  const videoProfile = profiles.includes(runtime.video_profile) ? runtime.video_profile : profiles[0];
+  const audioEnabled = typeof runtime.audio_enabled === "boolean"
+    ? runtime.audio_enabled
+    : config.defaultAudioEnabled !== false;
+  const recordMode = ["on_demand", "continuous"].includes(runtime.record_mode)
+    ? runtime.record_mode
+    : (config.defaultRecordMode === "continuous" ? "continuous" : "on_demand");
+  return {
+    video_profile: videoProfile,
+    audio_enabled: audioEnabled,
+    record_mode: recordMode,
+    record_segment_seconds: clampInt(runtime.record_segment_seconds, clampInt(config.defaultRecordSegmentSeconds, 120, 10, 3600), 10, 3600),
+    record_max_bytes: clampInt(runtime.record_max_bytes, clampInt(config.defaultRecordMaxBytes, 5 * 1024 * 1024 * 1024, 10 * 1024 * 1024, 1024 * 1024 * 1024 * 1024), 10 * 1024 * 1024, 1024 * 1024 * 1024 * 1024),
+    snapshot_quality: clampInt(runtime.snapshot_quality, clampInt(config.defaultSnapshotQuality, 90, 1, 100), 1, 100),
+  };
+}
+
+function execFilePromise(file, args, options) {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, options || {}, (error, stdout, stderr) => {
+      if (error) {
+        error.stdout = stdout;
+        error.stderr = stderr;
+        reject(error);
+      } else {
+        resolve({ stdout, stderr });
+      }
+    });
+  });
+}
+
 function buildIceServers(req, config) {
   if (config.stunEnabled === false || !config.stunPort) {
     return [];
@@ -274,7 +385,7 @@ export function createApp(config) {
       return res.status(429).json({ error: "Too many login attempts. Try again later." });
     }
     const password = String(req.body?.password || "");
-    if (!verifyPassword(password, config)) {
+    if (!verifyPassword(password, effectivePasswordConfig(config))) {
       recordLoginFailure(ip);
       return res.status(401).json({ error: "Invalid password" });
     }
@@ -385,6 +496,100 @@ export function createApp(config) {
 
   const api = express.Router();
   api.use(requireAuth);
+
+  api.get("/config", (req, res) => {
+    res.json({
+      settings: effectiveSettings(config),
+      available_profiles: availableProfiles(config),
+    });
+  });
+
+  api.put("/config", async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const current = effectiveSettings(config);
+      const profiles = availableProfiles(config);
+      const next = {
+        video_profile: typeof body.video_profile === "string" ? body.video_profile : current.video_profile,
+        audio_enabled: typeof body.audio_enabled === "boolean" ? body.audio_enabled : current.audio_enabled,
+        record_mode: typeof body.record_mode === "string" ? body.record_mode : current.record_mode,
+        record_segment_seconds: Number(body.record_segment_seconds),
+        record_max_bytes: Number(body.record_max_bytes),
+        snapshot_quality: Number(body.snapshot_quality),
+      };
+      if (!profiles.includes(next.video_profile)) {
+        return res.status(400).json({ error: "不支持的视频采集配置" });
+      }
+      if (!["on_demand", "continuous"].includes(next.record_mode)) {
+        return res.status(400).json({ error: "录制模式无效" });
+      }
+      if (!Number.isInteger(next.record_segment_seconds) || next.record_segment_seconds < 10 || next.record_segment_seconds > 3600) {
+        return res.status(400).json({ error: "分段时长需为 10 到 3600 之间的整数秒" });
+      }
+      if (!Number.isInteger(next.record_max_bytes) || next.record_max_bytes < 10 * 1024 * 1024 || next.record_max_bytes > 1024 * 1024 * 1024 * 1024) {
+        return res.status(400).json({ error: "录像配额超出允许范围（至少 10MB）" });
+      }
+      if (!Number.isInteger(next.snapshot_quality) || next.snapshot_quality < 1 || next.snapshot_quality > 100) {
+        return res.status(400).json({ error: "抓拍质量需为 1 到 100 之间的整数" });
+      }
+      const runtime = readRuntimeSettings(config);
+      const changed = JSON.stringify({
+        video_profile: next.video_profile,
+        audio_enabled: next.audio_enabled,
+        record_mode: next.record_mode,
+        record_segment_seconds: next.record_segment_seconds,
+        record_max_bytes: next.record_max_bytes,
+        snapshot_quality: next.snapshot_quality,
+      }) !== JSON.stringify(current);
+      const updated = { ...runtime, ...next };
+      writeRuntimeSettings(config, updated);
+      let restartError = null;
+      let restarted = false;
+      if (changed) {
+        try {
+          await execFilePromise(
+            config.sudoPath || "/usr/bin/sudo",
+            ["-n", config.systemctlPath || "/usr/bin/systemctl", "restart", "webcam-yj-backend.service"],
+            { timeout: 20000 },
+          );
+          restarted = true;
+        } catch (error) {
+          restartError = error instanceof Error ? error.message : String(error);
+        }
+      }
+      return res.json({
+        ok: true,
+        settings: effectiveSettings(config),
+        restarted,
+        restart_error: restartError,
+      });
+    } catch (error) {
+      return res.status(500).json({ error: "保存配置失败：" + (error instanceof Error ? error.message : String(error)) });
+    }
+  });
+
+  api.put("/config/password", (req, res) => {
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const currentPassword = String(body.current_password || "");
+      const newPassword = String(body.new_password || "");
+      if (!verifyPassword(currentPassword, effectivePasswordConfig(config))) {
+        return res.status(400).json({ error: "当前密码不正确" });
+      }
+      if (newPassword.length < 8) {
+        return res.status(400).json({ error: "新密码至少需要 8 位" });
+      }
+      if (newPassword.length > 128) {
+        return res.status(400).json({ error: "新密码过长（最多 128 位）" });
+      }
+      const runtime = readRuntimeSettings(config);
+      runtime.admin_password_hash = hashPassword(newPassword);
+      writeRuntimeSettings(config, runtime);
+      return res.json({ ok: true });
+    } catch (error) {
+      return res.status(500).json({ error: "修改密码失败：" + (error instanceof Error ? error.message : String(error)) });
+    }
+  });
 
   api.get("/healthz", (req, res) => proxyJson(req, res, "/healthz", { method: "GET" }));
   api.get("/stream-meta", (req, res) => proxyJson(req, res, "/api/stream-meta", { method: "GET" }));
