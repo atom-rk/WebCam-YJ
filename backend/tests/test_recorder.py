@@ -111,3 +111,34 @@ async def test_recorder_manager_mode_validation(tmp_path) -> None:
     manager = RecorderManager(settings, FakeCamera(), FakeAudio())
     with pytest.raises(ValueError):
         await manager.set_mode("always")
+
+
+@pytest.mark.asyncio
+async def test_continuous_recording_rotates_segments(tmp_path) -> None:
+    import asyncio
+    import time
+
+    from camera_stream.config import CameraProfile
+
+    class SlowCamera(FakeCamera):
+        def __init__(self) -> None:
+            super().__init__()
+            self.active_profile = CameraProfile(64, 48, 10, "MJPG")
+            self.configured_profile = self.active_profile
+
+        def wait_for_frame(self, last_seq: int, timeout: float = 1.0):
+            time.sleep(0.04)
+            return super().wait_for_frame(last_seq, timeout)
+
+    settings = make_settings(tmp_path, record_segment_seconds=1, audio_enabled=False)
+    camera = SlowCamera()
+    manager = RecorderManager(settings, camera, FakeAudio())
+    state = await manager.start("continuous")
+    assert state["recording"] is True
+    await asyncio.sleep(2.4)
+    state = await manager.stop()
+    assert state["recording"] is False
+    items = manager.list_recordings()
+    assert len(items) >= 2
+    assert all(item["size"] > 0 for item in items)
+    assert all(item["active"] is False for item in items)
