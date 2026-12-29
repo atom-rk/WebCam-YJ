@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -eo pipefail
+umask 022
 
 APP_NAME="webcam-yj"
 INSTALL_DIR="/opt/webcam-yj"
@@ -179,6 +180,8 @@ printf '%s\n' "$INSTALL_DIR/backend/src" > "$SITE_PACKAGES/webcam_yj.pth"
 
 log "Installing Node.js web dependencies..."
 (cd "$INSTALL_DIR/web" && npm ci --omit=dev --no-audit --no-fund >/dev/null)
+
+chmod -R a+rX "$INSTALL_DIR/backend/.venv" "$INSTALL_DIR/web/node_modules" "$INSTALL_DIR"
 
 log "Detecting camera and audio devices..."
 CAMERA_DEVICE=""
