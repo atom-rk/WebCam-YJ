@@ -1,0 +1,397 @@
+import express from "express";
+import session from "express-session";
+import crypto from "node:crypto";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const ALLOWED_FORWARD_HEADERS = [
+  "content-type",
+  "content-length",
+  "content-range",
+  "accept-ranges",
+  "content-disposition",
+  "cache-control",
+];
+
+export function loadConfig(env = process.env) {
+  return {
+    webHost: env.WEB_HOST || "0.0.0.0",
+    webPort: Number(env.WEB_PORT || 3000),
+    webPassword: env.WEB_PASSWORD || "",
+    webPasswordHash: env.WEB_PASSWORD_HASH || "",
+    streamToken: env.STREAM_TOKEN || "",
+    pyStreamBase: (env.PY_STREAM_BASE || "http://127.0.0.1:41201").replace(/\/+$/, ""),
+    connectRetryWindowMs: Number(env.CONNECT_RETRY_WINDOW_MS || 8000),
+    sessionSecret: env.SESSION_SECRET || "",
+    loginMaxFailures: Number(env.LOGIN_MAX_FAILURES || 5),
+    loginWindowMs: Number(env.LOGIN_WINDOW_MS || 15 * 60 * 1000),
+    sessionCookieSecure: env.SESSION_COOKIE_SECURE === "1",
+  };
+}
+
+export function validateConfig(config) {
+  if (!config.sessionSecret) {
+    throw new Error("SESSION_SECRET must be set");
+  }
+  if (!config.streamToken) {
+    throw new Error("STREAM_TOKEN must be set");
+  }
+  if (!config.webPasswordHash && !config.webPassword) {
+    throw new Error("WEB_PASSWORD_HASH (or WEB_PASSWORD) must be set");
+  }
+}
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const derived = crypto.scryptSync(password, salt, 32, {
+    N: 16384,
+    r: 8,
+    p: 1,
+    maxmem: 64 * 1024 * 1024,
+  });
+  return "scrypt:16384:8:1:" + salt.toString("hex") + ":" + derived.toString("hex");
+}
+
+function parsePasswordHash(value) {
+  const parts = value.split(":");
+  if (parts.length !== 6 || parts[0] !== "scrypt") {
+    return null;
+  }
+  const N = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  if (![N, r, p].every((item) => Number.isInteger(item) && item > 0)) {
+    return null;
+  }
+  const saltHex = parts[4];
+  const hashHex = parts[5];
+  if (!saltHex || !hashHex) {
+    return null;
+  }
+  try {
+    return {
+      N,
+      r,
+      p,
+      salt: Buffer.from(saltHex, "hex"),
+      hash: Buffer.from(hashHex, "hex"),
+    };
+  } catch (_error) {
+    return null;
+  }
+}
+
+export function verifyPassword(password, config) {
+  if (config.webPasswordHash) {
+    const parsed = parsePasswordHash(config.webPasswordHash);
+    if (!parsed || parsed.hash.length === 0) {
+      return false;
+    }
+    try {
+      const derived = crypto.scryptSync(password, parsed.salt, parsed.hash.length, {
+        N: parsed.N,
+        r: parsed.r,
+        p: parsed.p,
+        maxmem: 128 * 1024 * 1024,
+      });
+      return crypto.timingSafeEqual(derived, parsed.hash);
+    } catch (_error) {
+      return false;
+    }
+  }
+  if (config.webPassword) {
+    const provided = crypto.createHash("sha256").update(password).digest();
+    const expected = crypto.createHash("sha256").update(config.webPassword).digest();
+    return crypto.timingSafeEqual(provided, expected);
+  }
+  return false;
+}
+
+function securityHeaders(_req, res, next) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+  );
+  next();
+}
+
+export function createApp(config) {
+  validateConfig(config);
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(securityHeaders);
+  app.use(express.json({ limit: "1mb" }));
+  app.use(
+    session({
+      name: "webcam.sid",
+      secret: config.sessionSecret,
+      resave: false,
+      saveUninitialized: false,
+      cookie: {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: config.sessionCookieSecure,
+        maxAge: 24 * 60 * 60 * 1000,
+      },
+    }),
+  );
+
+  const failures = new Map();
+
+  function getClientIp(req) {
+    return req.ip || req.socket.remoteAddress || "unknown";
+  }
+
+  function getFailureEntry(ip) {
+    const now = Date.now();
+    const entry = failures.get(ip);
+    if (!entry) {
+      return null;
+    }
+    if (entry.resetAt <= now) {
+      failures.delete(ip);
+      return null;
+    }
+    return entry;
+  }
+
+  function isLoginRateLimited(ip) {
+    const entry = getFailureEntry(ip);
+    return entry !== null && entry.count >= config.loginMaxFailures;
+  }
+
+  function recordLoginFailure(ip) {
+    const now = Date.now();
+    const entry = getFailureEntry(ip);
+    if (!entry) {
+      failures.set(ip, { count: 1, resetAt: now + config.loginWindowMs });
+      return;
+    }
+    entry.count += 1;
+  }
+
+  function clearLoginFailures(ip) {
+    failures.delete(ip);
+  }
+
+  function requireAuth(req, res, next) {
+    if (req.session?.authenticated !== true) {
+      return res.status(401).json({ error: "not authenticated" });
+    }
+    return next();
+  }
+
+  app.use(express.static(path.join(__dirname, "public")));
+
+  app.get("/app-config", (req, res) => {
+    const authenticated = req.session?.authenticated === true;
+    res.json({
+      authenticated,
+      connectRetryWindowMs: config.connectRetryWindowMs,
+    });
+  });
+
+  app.post("/login", (req, res) => {
+    const ip = getClientIp(req);
+    if (isLoginRateLimited(ip)) {
+      return res.status(429).json({ error: "Too many login attempts. Try again later." });
+    }
+    const password = String(req.body?.password || "");
+    if (!verifyPassword(password, config)) {
+      recordLoginFailure(ip);
+      return res.status(401).json({ error: "Invalid password" });
+    }
+    clearLoginFailures(ip);
+    req.session.authenticated = true;
+    return res.json({
+      authenticated: true,
+      connectRetryWindowMs: config.connectRetryWindowMs,
+    });
+  });
+
+  app.post("/logout", (req, res) => {
+    req.session.destroy(() => {
+      res.json({ ok: true });
+    });
+  });
+
+  function backendHeaders(extra = {}) {
+    return {
+      Authorization: "Bearer " + config.streamToken,
+      ...extra,
+    };
+  }
+
+  async function proxyJson(req, res, backendPath, options = {}) {
+    const method = options.method || req.method;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const headers = backendHeaders();
+      const init = { method, headers, signal: controller.signal };
+      if (Object.prototype.hasOwnProperty.call(options, "body") && options.body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        init.body = JSON.stringify(options.body);
+      }
+      const upstream = await fetch(config.pyStreamBase + backendPath, init);
+      const contentType = upstream.headers.get("content-type") || "application/json";
+      const text = await upstream.text();
+      res.status(upstream.status);
+      res.setHeader("Content-Type", contentType);
+      if (text) {
+        res.send(text);
+      } else {
+        res.end();
+      }
+    } catch (_error) {
+      if (!res.headersSent) {
+        res.status(502).json({ error: "backend unavailable" });
+      } else {
+        res.end();
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function proxyStream(req, res, backendPath) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      const headers = backendHeaders();
+      if (req.headers.range) {
+        headers.Range = req.headers.range;
+      }
+      const upstream = await fetch(config.pyStreamBase + backendPath, {
+        method: req.method === "HEAD" ? "HEAD" : "GET",
+        headers,
+        signal: controller.signal,
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        const contentType = upstream.headers.get("content-type") || "application/json";
+        const text = await upstream.text();
+        res.status(upstream.status);
+        res.setHeader("Content-Type", contentType);
+        res.send(text);
+        return;
+      }
+      res.status(upstream.status);
+      for (const name of ALLOWED_FORWARD_HEADERS) {
+        const value = upstream.headers.get(name);
+        if (value) {
+          res.setHeader(name, value);
+        }
+      }
+      if (req.method === "HEAD" || !upstream.body) {
+        res.end();
+        return;
+      }
+      const stream = Readable.fromWeb(upstream.body);
+      stream.on("error", () => {
+        res.destroy();
+      });
+      req.on("close", () => {
+        controller.abort();
+      });
+      stream.pipe(res);
+    } catch (_error) {
+      if (!res.headersSent) {
+        res.status(502).json({ error: "backend unavailable" });
+      } else {
+        res.end();
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const api = express.Router();
+  api.use(requireAuth);
+
+  api.get("/healthz", (req, res) => proxyJson(req, res, "/healthz", { method: "GET" }));
+  api.get("/stream-meta", (req, res) => proxyJson(req, res, "/api/stream-meta", { method: "GET" }));
+  api.post("/webrtc/offer", (req, res) =>
+    proxyJson(req, res, "/api/webrtc/offer", { method: "POST", body: req.body }),
+  );
+
+  api.get("/recordings", (req, res) => proxyJson(req, res, "/api/recordings", { method: "GET" }));
+  api.post("/recordings/start", (req, res) => {
+    const body = req.body && typeof req.body.mode === "string" ? { mode: req.body.mode } : undefined;
+    return proxyJson(req, res, "/api/recordings/start", { method: "POST", body });
+  });
+  api.post("/recordings/stop", (req, res) =>
+    proxyJson(req, res, "/api/recordings/stop", { method: "POST" }),
+  );
+  api.post("/recordings/mode", (req, res) =>
+    proxyJson(req, res, "/api/recordings/mode", { method: "POST", body: req.body }),
+  );
+  api.delete("/recordings/:name", (req, res) =>
+    proxyJson(req, res, "/api/recordings/" + encodeURIComponent(req.params.name), { method: "DELETE" }),
+  );
+  api.get("/recordings/:name", (req, res) =>
+    proxyStream(req, res, "/api/recordings/" + encodeURIComponent(req.params.name)),
+  );
+  api.head("/recordings/:name", (req, res) =>
+    proxyStream(req, res, "/api/recordings/" + encodeURIComponent(req.params.name)),
+  );
+
+  api.get("/snapshots", (req, res) => proxyJson(req, res, "/api/snapshots", { method: "GET" }));
+  api.post("/snapshots", (req, res) =>
+    proxyJson(req, res, "/api/snapshots", {
+      method: "POST",
+      body: req.body && typeof req.body.label === "string" ? { label: req.body.label } : {},
+    }),
+  );
+  api.delete("/snapshots/:name", (req, res) =>
+    proxyJson(req, res, "/api/snapshots/" + encodeURIComponent(req.params.name), { method: "DELETE" }),
+  );
+  api.get("/snapshots/:name", (req, res) =>
+    proxyStream(req, res, "/api/snapshots/" + encodeURIComponent(req.params.name)),
+  );
+
+  api.get("/devices/video", (req, res) =>
+    proxyJson(req, res, "/api/devices/video", { method: "GET" }),
+  );
+  api.get("/devices/audio", (req, res) =>
+    proxyJson(req, res, "/api/devices/audio", { method: "GET" }),
+  );
+  api.get("/debug/status", (req, res) =>
+    proxyJson(req, res, "/api/debug/status", { method: "GET" }),
+  );
+
+  app.use("/api", api);
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "not found" });
+  });
+
+  app.get("*", (_req, res) => {
+    res.sendFile(path.join(__dirname, "public", "index.html"));
+  });
+
+  return app;
+}
+
+export async function startServer(config = loadConfig()) {
+  const app = createApp(config);
+  return new Promise((resolve, reject) => {
+    const server = app.listen(config.webPort, config.webHost, () => {
+      console.log("web server listening on http://" + config.webHost + ":" + config.webPort);
+      resolve({ app, server });
+    });
+    server.on("error", reject);
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  startServer().catch((error) => {
+    console.error("failed to start web server: " + (error instanceof Error ? error.message : String(error)));
+    process.exit(1);
+  });
+}

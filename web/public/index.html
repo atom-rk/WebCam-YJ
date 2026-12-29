@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebCam-YJ Live View</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow">WebCam-YJ</p>
+            <h1>Lanseyaoji Camera</h1>
+          </div>
+          <div id="status" class="status offline">offline</div>
+        </div>
+
+        <form id="login-form" class="login-form">
+          <label for="password">Admin Password</label>
+          <div class="login-row">
+            <input
+              id="password"
+              name="password"
+              type="password"
+              placeholder="Enter password"
+              autocomplete="current-password"
+            />
+            <button type="submit">Sign in</button>
+          </div>
+          <p id="login-error" class="form-error" hidden></p>
+        </form>
+
+        <div id="app" hidden>
+          <nav class="tabs" role="tablist">
+            <button type="button" class="tab active" data-tab="live">Live</button>
+            <button type="button" class="tab" data-tab="recordings">Recordings</button>
+            <button type="button" class="tab" data-tab="snapshots">Snapshots</button>
+            <button type="button" class="tab" data-tab="debug">Debug</button>
+          </nav>
+
+          <section id="tab-live" class="tab-panel">
+            <div class="player-shell">
+              <video id="player" autoplay playsinline muted></video>
+              <div id="message" class="message">Ready to connect.</div>
+            </div>
+
+            <div class="actions">
+              <button id="audio-toggle" type="button" hidden>Enable Audio</button>
+              <button id="snapshot-btn" type="button">Snapshot</button>
+              <button id="record-start" type="button">Start Recording</button>
+              <button id="record-stop" type="button" hidden>Stop Recording</button>
+              <button id="reload" type="button">Reconnect</button>
+              <button id="logout" type="button">Logout</button>
+            </div>
+
+            <div class="record-bar">
+              <label for="record-mode">Recording mode</label>
+              <select id="record-mode">
+                <option value="on_demand">On demand</option>
+                <option value="continuous">Continuous (segmented)</option>
+              </select>
+              <span id="record-status" class="pill">Idle</span>
+            </div>
+
+            <div id="stream-meta" class="meta"></div>
+          </section>
+
+          <section id="tab-recordings" class="tab-panel" hidden>
+            <div class="section-head">
+              <h2>Recordings</h2>
+              <button id="recordings-refresh" type="button">Refresh</button>
+            </div>
+            <p id="recordings-info" class="meta"></p>
+            <video id="playback" class="playback" controls playsinline></video>
+            <ul id="recordings-list" class="list"></ul>
+          </section>
+
+          <section id="tab-snapshots" class="tab-panel" hidden>
+            <div class="section-head">
+              <h2>Snapshots</h2>
+              <button id="snapshots-refresh" type="button">Refresh</button>
+            </div>
+            <div id="snapshots-grid" class="snapshot-grid"></div>
+          </section>
+
+          <section id="tab-debug" class="tab-panel" hidden>
+            <div class="section-head">
+              <h2>Debug</h2>
+              <button id="debug-refresh" type="button">Refresh</button>
+            </div>
+            <h3>Status</h3>
+            <pre id="debug-status" class="code"></pre>
+            <h3>Video devices</h3>
+            <pre id="debug-video" class="code"></pre>
+            <h3>Audio devices</h3>
+            <pre id="debug-audio" class="code"></pre>
+          </section>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

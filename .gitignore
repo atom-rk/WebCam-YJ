@@ -1,0 +1,30 @@
+# local secrets and runtime data
+backend/.env
+web/.env
+logs/
+data/
+*.mp4
+*.jpg
+*.jpeg
+*.log
+
+# Python
+backend/.venv/
+backend/.venv*/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node
+web/node_modules/
+npm-debug.log*
+
+# archives / backups
+*.tar.gz
+*.tgz
+*.zip
+
+# OS / editor
+.DS_Store
+*.swp

@@ -1,0 +1,12 @@
+# Changelog
+
+## v0.2.0
+
+- Added same-origin Node gateway with server-side token injection; backend binds loopback only.
+- Added scrypt password hashing, login rate limiting, security headers, session protections.
+- Added 1080p@30 MJPG capture with automatic profile fallback ladder and FPS monitoring.
+- Added snapshots, on-demand and continuous segmented MP4 recording, HTTP Range playback, quota pruning.
+- Added device enumeration and debug/status APIs plus Web UI tabs for live/recordings/snapshots/debug.
+- Added one-click Debian 13 / Kali installer with systemd services and uninstaller.
+- Added local test suite (pytest + node:test + e2e_check.py + test_all.sh).
+- Repository restructured with docs, security guide, API reference and MIT license.

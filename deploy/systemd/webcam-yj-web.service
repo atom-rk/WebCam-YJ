@@ -1,0 +1,28 @@
+[Unit]
+Description=WebCam-YJ same-origin web gateway
+After=network-online.target webcam-yj-backend.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@SERVICE_USER@
+Group=@SERVICE_USER@
+WorkingDirectory=@INSTALL_DIR@/web
+EnvironmentFile=/etc/webcam-yj/webcam.env
+ExecStart=@NODE_BIN@ @INSTALL_DIR@/web/server.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

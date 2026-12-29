@@ -1,0 +1,32 @@
+[Unit]
+Description=WebCam-YJ camera stream backend
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@SERVICE_USER@
+Group=@SERVICE_USER@
+SupplementaryGroups=video audio
+WorkingDirectory=@INSTALL_DIR@/backend
+EnvironmentFile=/etc/webcam-yj/webcam.env
+ExecStart=@INSTALL_DIR@/deploy/run-backend.sh
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+KillSignal=SIGINT
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=@DATA_DIR@
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
