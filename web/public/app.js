@@ -138,6 +138,29 @@ function isConnectedState(pc) {
   return ["connected", "completed"].includes(pc.connectionState);
 }
 
+async function waitForIceGathering(pc, timeoutMs) {
+  if (pc.iceGatheringState === "complete") {
+    return;
+  }
+  await new Promise((resolve) => {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      pc.removeEventListener("icegatheringstatechange", onChange);
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const onChange = () => {
+      if (pc.iceGatheringState === "complete") {
+        finish();
+      }
+    };
+    pc.addEventListener("icegatheringstatechange", onChange);
+    const timer = window.setTimeout(finish, timeoutMs);
+  });
+}
+
 async function cleanupPeer(targetPc = state.currentPc) {
   if (targetPc === state.currentPc) {
     clearRetryTimer();
@@ -258,6 +281,11 @@ async function startStream(attempt = 0) {
   try {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
+    const gatherTimeout = Math.min(state.config?.connectRetryWindowMs || 8000, 3000);
+    await waitForIceGathering(pc, gatherTimeout);
+    if (pc !== state.currentPc || sessionId !== state.streamSessionId || pc.signalingState === "closed") {
+      return;
+    }
 
     const response = await apiFetch("/api/webrtc/offer", {
       method: "POST",

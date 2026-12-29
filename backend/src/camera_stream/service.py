@@ -33,6 +33,7 @@ class PeerSession:
     pending: bool = True
     audio_subscription_id: str | None = None
     audio_enabled: bool = False
+    pending_timeout_handle: asyncio.TimerHandle | None = None
 
 
 class StreamCoordinator:
@@ -190,6 +191,10 @@ class StreamCoordinator:
             if self._release_handle is not None:
                 self._release_handle.cancel()
                 self._release_handle = None
+            for session in sessions:
+                if session.pending_timeout_handle is not None:
+                    session.pending_timeout_handle.cancel()
+                    session.pending_timeout_handle = None
 
         await asyncio.gather(*(session.pc.close() for session in sessions), return_exceptions=True)
         await self._camera.stop()
@@ -360,6 +365,11 @@ class StreamCoordinator:
             self._cancel_release_locked()
             self._sessions[session.id] = session
             self._pending_peers += 1
+            if self._loop is not None and session.pending_timeout_handle is None:
+                session.pending_timeout_handle = self._loop.call_later(
+                    self._settings.pending_peer_timeout_ms / 1000,
+                    lambda session_id=session.id: self._loop.create_task(self._pending_peer_timeout(session_id)),
+                )
         await self._ensure_media_started()
         audio_started = self.audio_available and self._audio.is_running
         if self.audio_available and not audio_started:
@@ -377,6 +387,9 @@ class StreamCoordinator:
             if session.pending:
                 session.pending = False
                 self._pending_peers = max(self._pending_peers - 1, 0)
+                if session.pending_timeout_handle is not None:
+                    session.pending_timeout_handle.cancel()
+                    session.pending_timeout_handle = None
 
             if not session.counted_as_viewer:
                 session.counted_as_viewer = True
@@ -384,6 +397,14 @@ class StreamCoordinator:
 
             if session.audio_subscription_id is not None:
                 self._audio.activate_subscription(session.audio_subscription_id)
+
+    async def _pending_peer_timeout(self, session_id: str) -> None:
+        async with self._state_lock:
+            session = self._sessions.get(session_id)
+            if session is None or not session.pending:
+                return
+        logger.warning("peer %s timed out while pending; tearing down stale connection", session_id)
+        await self._teardown_session(session_id)
 
     async def _teardown_session(self, session_id: str) -> None:
         pc = None
@@ -395,6 +416,9 @@ class StreamCoordinator:
 
             pc = session.pc
             audio_subscription_id = session.audio_subscription_id
+            if session.pending_timeout_handle is not None:
+                session.pending_timeout_handle.cancel()
+                session.pending_timeout_handle = None
             if session.pending:
                 session.pending = False
                 self._pending_peers = max(self._pending_peers - 1, 0)

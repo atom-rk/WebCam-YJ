@@ -42,6 +42,7 @@ def make_settings(data_dir: str | Path, **overrides) -> Settings:
         "camera_fps_downgrade_ratio": 0.55,
         "camera_fps_downgrade_windows": 2,
         "version": "test",
+        "pending_peer_timeout_ms": 30000,
     }
     values.update(overrides)
     return Settings(**values)

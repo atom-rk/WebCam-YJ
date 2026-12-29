@@ -92,6 +92,7 @@ class Settings:
     camera_fps_downgrade_ratio: float = 0.55
     camera_fps_downgrade_windows: int = 2
     version: str = APP_VERSION
+    pending_peer_timeout_ms: int = 30000
 
     @property
     def allowed_origins(self) -> list[str]:
@@ -179,4 +180,5 @@ def get_settings() -> Settings:
         camera_fps_downgrade_ratio=float(os.getenv("CAMERA_FPS_DOWNGRADE_RATIO", "0.55")),
         camera_fps_downgrade_windows=int(os.getenv("CAMERA_FPS_DOWNGRADE_WINDOWS", "2")),
         version=os.getenv("APP_VERSION", APP_VERSION),
+        pending_peer_timeout_ms=max(int(os.getenv("PENDING_PEER_TIMEOUT_MS", "30000")), 1000),
     )

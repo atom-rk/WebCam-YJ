@@ -156,3 +156,24 @@ def test_wait_for_frame_requires_fresh_frame() -> None:
 
     with pytest.raises(CameraUnavailableError):
         camera.wait_for_frame(1, timeout=0.01)
+
+
+@pytest.mark.asyncio
+async def test_pending_peer_timeout_releases_session_and_camera(tmp_path) -> None:
+    coordinator = StreamCoordinator(make_settings(tmp_path, pending_peer_timeout_ms=30))
+    coordinator.bind_loop(asyncio.get_running_loop())
+    fake_camera = FakeCamera()
+    fake_audio = FakeAudio()
+    coordinator._camera = fake_camera
+    coordinator._audio = fake_audio
+
+    peer = DummyPeer()
+    session = PeerSession(id="peer-stale", pc=peer)  # type: ignore[arg-type]
+    await coordinator._register_offer_session(session)
+    assert coordinator.pending_peers == 1
+
+    await asyncio.sleep(0.15)
+    assert coordinator.pending_peers == 0
+    assert coordinator.active_viewers == 0
+    assert peer.close_calls == 1
+    assert fake_camera.stop_calls == 1
