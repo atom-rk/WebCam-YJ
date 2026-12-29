@@ -186,6 +186,7 @@ async function enableAudioPlayback() {
     await videoEl.play();
     audioToggleButton.textContent = "Audio Enabled";
   } catch (_error) {
+    videoEl.muted = true;
     audioToggleButton.textContent = "Retry Audio";
   }
 }
@@ -199,6 +200,23 @@ function updateAudioControls() {
 
   audioToggleButton.hidden = false;
   audioToggleButton.textContent = state.audioUnlocked ? "Audio Enabled" : "Enable Audio";
+}
+
+function ensureVideoPlayback() {
+  if (!videoEl.srcObject) {
+    return;
+  }
+  if (!state.audioUnlocked) {
+    videoEl.muted = true;
+  }
+  const promise = videoEl.play();
+  if (promise && typeof promise.catch === "function") {
+    promise.catch(() => {
+      if (!state.audioUnlocked) {
+        setMessage("Autoplay was blocked. Click Enable Audio or Reconnect to start playback.");
+      }
+    });
+  }
 }
 
 async function refreshStreamMeta() {
@@ -235,7 +253,10 @@ async function startStream(attempt = 0) {
   pc.ontrack = (event) => {
     const [stream] = event.streams;
     if (stream) {
-      videoEl.srcObject = stream;
+      if (videoEl.srcObject !== stream) {
+        videoEl.srcObject = stream;
+      }
+      ensureVideoPlayback();
       if (state.audioUnlocked && state.audioAvailable) {
         void enableAudioPlayback();
       }
@@ -254,12 +275,13 @@ async function startStream(attempt = 0) {
         setMessage(
           state.audioUnlocked
             ? "Live camera stream with audio connected."
-            : "Live camera stream connected. Audio is available, click Enable Audio.",
+            : "Live camera stream connected. Video playing muted; click Enable Audio to unmute.",
         );
       } else {
         setMessage("Live camera stream connected. Audio unavailable; video only.");
       }
       state.connecting = false;
+      ensureVideoPlayback();
       refreshStreamMeta();
       return;
     }
