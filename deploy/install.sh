@@ -104,7 +104,7 @@ if [ ! -f "$REPO_ROOT/backend/pyproject.toml" ]; then
   TMP_DIR="$(mktemp -d /tmp/webcam-yj-install.XXXXXX)"
   cleanup() { rm -rf "$TMP_DIR"; }
   trap cleanup EXIT
-  ARCHIVE_URL="https://github.com/atom-rk/WebCam-YJ/archive/refs/heads/main.tar.gz"
+  ARCHIVE_URL="https://github.com/atom-rk/WebCam-YJ/archive/refs/heads/main.tar.gz?v=$(date +%s)"
   curl -fsSL --retry 4 --retry-all-errors --connect-timeout 10 --max-time 180 -o "$TMP_DIR/repo.tar.gz" "$ARCHIVE_URL" || die "failed to download source archive"
   tar -xzf "$TMP_DIR/repo.tar.gz" -C "$TMP_DIR" || die "failed to extract source archive"
   EXTRACTED="$(find "$TMP_DIR" -maxdepth 1 -type d -name 'WebCam-YJ-*' | head -1)"
