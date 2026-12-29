@@ -128,3 +128,7 @@ Lists V4L2 controls from v4l2-ctl --list-ctrls-menus with group, type (int/bool/
 
 ### PUT /api/camera/controls
 Body: {"controls": {"brightness": 10, "zoom_absolute": 1}}. Validates names/values against current controls and applies via v4l2-ctl --set-ctrl; returns the refreshed controls list. Supported on the RK3 camera: brightness, contrast, saturation, hue, gamma, sharpness, backlight_compensation, white_balance_automatic/temperature, power_line_frequency, auto_exposure, exposure_time_absolute, exposure_dynamic_framerate, pan_absolute, tilt_absolute, zoom_absolute (no focus control).
+
+## Initial camera controls
+
+CAMERA_INIT_CONTROLS (default exposure_dynamic_framerate=0) is applied on backend startup via v4l2-ctl; this keeps 30fps capture in dim scenes on ARM devices (avoids the camera dropping to ~15fps). Can be overridden in the camera controls page at runtime.

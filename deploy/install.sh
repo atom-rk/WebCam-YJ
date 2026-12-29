@@ -317,6 +317,7 @@ RECORD_MAX_BYTES=$MAX_BYTES
 RECORD_VIDEO_CRF=28
 RECORD_VIDEO_PRESET=ultrafast
 SNAPSHOT_QUALITY=90
+CAMERA_INIT_CONTROLS=exposure_dynamic_framerate=0
 CAMERA_FPS_DOWNGRADE_RATIO=0.55
 CAMERA_FPS_DOWNGRADE_WINDOWS=2
 WEB_HOST=$WEB_HOST
@@ -389,7 +390,7 @@ printf '  Web URLs (pick your LAN address):\n'
 FOUND_IP=0
 for ip in $(hostname -I 2>/dev/null); do
   case "$ip" in
-    127.*) continue ;;
+    127.*|*:*) continue ;;
   esac
   printf '    http://%s:%s\n' "$ip" "$WEB_PORT"
   FOUND_IP=1

@@ -18,6 +18,7 @@ from aiortc import (
 from .audio import CameraAudioTrack, SharedAudioCapture
 from .camera import CameraVideoTrack, SharedCameraCapture
 from .config import Settings
+from .controls import set_video_controls
 from .models import AnswerPayload
 from .recorder import RecorderManager, RecordingUnavailableError
 from .snapshots import SnapshotManager
@@ -69,6 +70,30 @@ class StreamCoordinator:
         self._audio.bind_loop(loop)
 
     async def startup(self) -> None:
+        init_raw = getattr(self._settings, "camera_init_controls_raw", "").strip()
+        if init_raw:
+            controls: dict[str, int] = {}
+            for item in init_raw.split(","):
+                if "=" not in item:
+                    continue
+                name, value_text = item.split("=", 1)
+                try:
+                    controls[name.strip()] = int(value_text.strip())
+                except ValueError:
+                    logger.warning("invalid initial camera control value: %s", item)
+            if controls:
+                try:
+                    result = await asyncio.to_thread(
+                        set_video_controls,
+                        self._settings.camera_device,
+                        controls,
+                    )
+                    if result.get("available"):
+                        logger.info("applied initial camera controls: %s", controls)
+                    else:
+                        logger.warning("initial camera controls not applied: %s", result.get("error"))
+                except Exception as exc:
+                    logger.warning("failed to apply initial camera controls: %s", exc)
         if self._settings.audio_enabled:
             await self._audio.probe()
         if self._recordings.enabled and self._recordings.mode == "continuous":
