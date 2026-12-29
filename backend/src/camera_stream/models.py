@@ -48,3 +48,7 @@ class SnapshotCreatePayload(BaseModel):
 
 class RecordModePayload(BaseModel):
     mode: str
+
+
+class CameraControlsPayload(BaseModel):
+    controls: dict[str, int] = {}

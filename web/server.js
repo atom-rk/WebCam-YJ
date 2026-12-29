@@ -623,6 +623,12 @@ export function createApp(config) {
   api.get("/devices/audio", (req, res) =>
     proxyJson(req, res, "/api/devices/audio", { method: "GET" }),
   );
+  api.get("/camera/controls", (req, res) =>
+    proxyJson(req, res, "/api/camera/controls", { method: "GET" }),
+  );
+  api.put("/camera/controls", (req, res) =>
+    proxyJson(req, res, "/api/camera/controls", { method: "PUT", body: req.body }),
+  );
   api.get("/debug/status", (req, res) =>
     proxyJson(req, res, "/api/debug/status", { method: "GET" }),
   );

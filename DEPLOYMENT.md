@@ -131,3 +131,7 @@ bash /opt/webcam-yj/deploy/uninstall.sh --purge-data --yes
 ## Security note
 
 This deployment is LAN-only by design. Do not expose port 3000 directly to the internet without adding TLS/reverse proxy, stronger auth/rate limiting review, and WAN hardening (TURN/STUN or tunnel) in a future iteration.
+
+## 镜头实时控制
+
+登录后在“镜头控制”页可实时调整 V4L2 图像/曝光/云台/变焦控制项；后端通过 v4l2-ctl 直接写入摄像头设备，效果同时作用于 WebRTC 实时流和录制文件。该摄像头无 focus 对焦控制项；pan/tilt/zoom 控制值可设置，但在当前固定室内画面中视觉变化较小，图像与曝光类控制（亮度、对比度、饱和度、锐度、曝光时间）实测有明显画面变化。

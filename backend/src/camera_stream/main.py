@@ -12,9 +12,11 @@ from fastapi.responses import FileResponse, StreamingResponse
 from .auth import verify_token
 from .camera import CameraUnavailableError
 from .config import Settings, get_settings
+from .controls import list_video_controls, set_video_controls
 from .devices import list_audio_devices, list_video_devices
 from .models import (
     AnswerPayload,
+    CameraControlsPayload,
     HealthPayload,
     OfferPayload,
     RecordModePayload,
@@ -236,6 +238,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/devices/audio", dependencies=auth)
     async def devices_audio():
         return list_audio_devices()
+
+    @app.get("/api/camera/controls", dependencies=auth)
+    async def camera_controls():
+        return await asyncio.to_thread(list_video_controls, resolved_settings.camera_device)
+
+    @app.put("/api/camera/controls", dependencies=auth)
+    async def camera_controls_set(payload: CameraControlsPayload):
+        if not payload.controls:
+            raise HTTPException(status_code=400, detail="未提供要修改的控制项")
+        try:
+            return await asyncio.to_thread(
+                set_video_controls,
+                resolved_settings.camera_device,
+                payload.controls,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="摄像头控制失败: " + str(exc)) from exc
 
     @app.get("/api/debug/status", dependencies=auth)
     async def debug_status():

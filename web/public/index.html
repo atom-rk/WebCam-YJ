@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>WebCam-YJ 实时画面</title>
-    <link rel="stylesheet" href="/styles.css?v=4" />
+    <link rel="stylesheet" href="/styles.css?v=5" />
   </head>
   <body>
     <main class="shell">
@@ -35,6 +35,7 @@
         <div id="app" hidden>
           <nav class="tabs" role="tablist">
             <button type="button" class="tab active" data-tab="live">实时画面</button>
+            <button type="button" class="tab" data-tab="controls">镜头控制</button>
             <button type="button" class="tab" data-tab="recordings">录像回放</button>
             <button type="button" class="tab" data-tab="snapshots">抓拍相册</button>
             <button type="button" class="tab" data-tab="debug">设备调试</button>
@@ -66,6 +67,18 @@
             </div>
 
             <div id="stream-meta" class="meta"></div>
+          </section>
+
+          <section id="tab-controls" class="tab-panel" hidden>
+            <div class="section-head">
+              <h2>镜头实时控制</h2>
+              <div class="inline-actions">
+                <button id="controls-reset-ptz" type="button">云台/变焦归位</button>
+                <button id="controls-refresh" type="button">刷新控制项</button>
+              </div>
+            </div>
+            <p id="controls-message" class="status-message"></p>
+            <div id="controls-container" class="controls-container"></div>
           </section>
 
           <section id="tab-recordings" class="tab-panel" hidden>
@@ -157,6 +170,6 @@
         </div>
       </section>
     </main>
-    <script type="module" src="/app.js?v=4"></script>
+    <script type="module" src="/app.js?v=5"></script>
   </body>
 </html>

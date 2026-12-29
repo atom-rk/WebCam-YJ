@@ -120,3 +120,11 @@ Body: {current_password, new_password}. Verifies current password, requires new 
 - `POST /login`: body `{"password": "..."}`; sets session cookie; returns `{"authenticated": true, "connectRetryWindowMs": ...}`; 401 on bad password; 429 when rate-limited.
 - `POST /logout`: destroys session.
 - All `/api/*` routes require authenticated session; otherwise 401 JSON.
+
+## Camera controls
+
+### GET /api/camera/controls
+Lists V4L2 controls from v4l2-ctl --list-ctrls-menus with group, type (int/bool/menu), min/max/step/default/value, flags, inactive/read_only and menu options.
+
+### PUT /api/camera/controls
+Body: {"controls": {"brightness": 10, "zoom_absolute": 1}}. Validates names/values against current controls and applies via v4l2-ctl --set-ctrl; returns the refreshed controls list. Supported on the RK3 camera: brightness, contrast, saturation, hue, gamma, sharpness, backlight_compensation, white_balance_automatic/temperature, power_line_frequency, auto_exposure, exposure_time_absolute, exposure_dynamic_framerate, pan_absolute, tilt_absolute, zoom_absolute (no focus control).

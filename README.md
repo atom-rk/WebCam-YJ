@@ -78,6 +78,7 @@ node --input-type=module -e "import {hashPassword} from './server.js'; console.l
 - **Playback**: in-browser playback with HTTP Range support, download and delete.
 - **Device/debug**: video device formats/modes (via `v4l2-ctl`), audio input list, effective/configured profiles, actual FPS, reconnect/profile-switch counters, storage usage, service version.
 - **中文界面与系统设置**：Web 前端已中文化，新增“系统设置”页支持修改登录密码、切换采集分辨率配置、启用/停用麦克风、默认录制模式、连续录制分段时长、录像磁盘配额和抓拍 JPEG 质量；保存后后端自动重启生效。
+- **镜头实时控制**：新增“镜头控制”页，按分组提供滑块/按钮/开关/下拉菜单实时调整图像（亮度、对比度、饱和度、色调、伽马、锐度、背光、白平衡）、曝光（自动曝光模式、曝光时间）和云台/变焦（Pan/Tilt/Zoom）；修改通过 v4l2-ctl 立即作用于视频流与录像。
 
 ## Security model
 

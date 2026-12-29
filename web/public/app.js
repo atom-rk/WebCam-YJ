@@ -24,6 +24,10 @@ const debugStatusEl = document.querySelector("#debug-status");
 const debugVideoEl = document.querySelector("#debug-video");
 const debugAudioEl = document.querySelector("#debug-audio");
 const debugRefreshButton = document.querySelector("#debug-refresh");
+const controlsContainerEl = document.querySelector("#controls-container");
+const controlsMessageEl = document.querySelector("#controls-message");
+const controlsRefreshButton = document.querySelector("#controls-refresh");
+const controlsResetPtzButton = document.querySelector("#controls-reset-ptz");
 const passwordForm = document.querySelector("#password-form");
 const currentPasswordInput = document.querySelector("#current-password");
 const newPasswordInput = document.querySelector("#new-password");
@@ -45,6 +49,7 @@ const tabPanels = {
   recordings: document.querySelector("#tab-recordings"),
   snapshots: document.querySelector("#tab-snapshots"),
   debug: document.querySelector("#tab-debug"),
+  controls: document.querySelector("#tab-controls"),
   settings: document.querySelector("#tab-settings"),
 };
 
@@ -68,6 +73,37 @@ const state = {
   activeTab: "live",
   pollTimer: null,
   recordings: { state: null, items: [] },
+  controlsData: null,
+};
+
+const CONTROL_LABELS = {
+  brightness: "亮度",
+  contrast: "对比度",
+  saturation: "饱和度",
+  hue: "色调",
+  white_balance_automatic: "自动白平衡",
+  gamma: "伽马",
+  power_line_frequency: "电源频率防闪烁",
+  white_balance_temperature: "白平衡色温",
+  sharpness: "锐度",
+  backlight_compensation: "背光补偿",
+  auto_exposure: "自动曝光模式",
+  exposure_time_absolute: "曝光时间",
+  exposure_dynamic_framerate: "动态帧率",
+  pan_absolute: "水平云台 (Pan)",
+  tilt_absolute: "垂直云台 (Tilt)",
+  zoom_absolute: "变焦 (Zoom)",
+};
+
+const GROUP_LABELS = {
+  "User Controls": "图像与白平衡",
+  "Camera Controls": "曝光 / 云台 / 变焦",
+};
+
+const MENU_LABELS = {
+  "Manual Mode": "手动模式",
+  "Aperture Priority Mode": "光圈优先模式",
+  "Disabled": "禁用",
 };
 
 function setStatus(value) {
@@ -594,6 +630,239 @@ async function refreshDebug() {
       : String(audioResult.reason);
 }
 
+function controlLabel(name) {
+  return CONTROL_LABELS[name] || name;
+}
+
+function menuOptionLabel(label) {
+  return MENU_LABELS[label] || label;
+}
+
+function formatControlValue(control, value) {
+  if (!control) return String(value);
+  if (control.type === "bool") return value ? "开启" : "关闭";
+  if (control.type === "menu") {
+    const option = (control.menu || []).find((item) => item.value === value);
+    return option ? menuOptionLabel(option.label) : String(value);
+  }
+  if (control.name === "white_balance_temperature") return value + " K";
+  return String(value);
+}
+
+const controlTimers = new Map();
+
+async function setCameraControl(name, value, rerender) {
+  try {
+    const data = await apiJson("/api/camera/controls", {
+      method: "PUT",
+      body: JSON.stringify({ controls: { [name]: value } }),
+    });
+    state.controlsData = data;
+    if (rerender) {
+      renderCameraControls();
+    }
+    const applied = (data.controls || []).find((item) => item.name === name) || { name, type: "int" };
+    controlsMessageEl.textContent = "已应用：" + controlLabel(name) + " = " + formatControlValue(applied, value);
+    controlsMessageEl.className = "status-message success";
+  } catch (error) {
+    controlsMessageEl.textContent = "控制失败：" + (error instanceof Error ? error.message : "未知错误");
+    controlsMessageEl.className = "status-message error";
+    if (rerender) {
+      await refreshCameraControls();
+    }
+  }
+}
+
+function scheduleCameraControl(name, value) {
+  const existing = controlTimers.get(name);
+  if (existing) {
+    window.clearTimeout(existing);
+  }
+  const timer = window.setTimeout(() => {
+    controlTimers.delete(name);
+    void setCameraControl(name, value, false);
+  }, 120);
+  controlTimers.set(name, timer);
+}
+
+function renderCameraControls() {
+  controlsContainerEl.innerHTML = "";
+  const data = state.controlsData;
+  if (!data || !data.available) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = (data && data.error) ? data.error : "当前没有可用的摄像头控制项。";
+    controlsContainerEl.appendChild(p);
+    return;
+  }
+  const controls = data.controls || [];
+  if (controls.length === 0) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "未发现可用的摄像头控制项。";
+    controlsContainerEl.appendChild(p);
+    return;
+  }
+  const groups = new Map();
+  for (const control of controls) {
+    const group = control.group || "Controls";
+    if (!groups.has(group)) {
+      groups.set(group, []);
+    }
+    groups.get(group).push(control);
+  }
+  for (const [groupName, items] of groups.entries()) {
+    const groupEl = document.createElement("div");
+    groupEl.className = "controls-group";
+    const title = document.createElement("h3");
+    title.textContent = GROUP_LABELS[groupName] || groupName;
+    groupEl.appendChild(title);
+    const grid = document.createElement("div");
+    grid.className = "controls-grid";
+
+    for (const control of items) {
+      const card = document.createElement("div");
+      card.className = "control-card";
+      const disabled = control.inactive === true || control.read_only === true;
+      if (disabled) {
+        card.classList.add("disabled");
+      }
+      const head = document.createElement("div");
+      head.className = "control-head";
+      const labelEl = document.createElement("span");
+      labelEl.className = "control-label";
+      labelEl.textContent = controlLabel(control.name);
+      const valueEl = document.createElement("span");
+      valueEl.className = "control-value";
+      valueEl.textContent = formatControlValue(control, Number(control.value));
+      head.appendChild(labelEl);
+      head.appendChild(valueEl);
+      card.appendChild(head);
+
+      if (control.type === "bool") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "toggle-button" + (Number(control.value) ? " active" : "");
+        button.textContent = Number(control.value) ? "已开启（点击关闭）" : "已关闭（点击开启）";
+        button.disabled = control.read_only === true;
+        button.addEventListener("click", () => {
+          void setCameraControl(control.name, Number(control.value) ? 0 : 1, true);
+        });
+        card.appendChild(button);
+      } else if (control.type === "menu") {
+        const select = document.createElement("select");
+        for (const option of control.menu || []) {
+          const optionEl = document.createElement("option");
+          optionEl.value = String(option.value);
+          optionEl.textContent = menuOptionLabel(option.label);
+          select.appendChild(optionEl);
+        }
+        select.value = String(control.value);
+        select.disabled = control.read_only === true;
+        select.addEventListener("change", () => {
+          void setCameraControl(control.name, parseInt(select.value, 10), true);
+        });
+        card.appendChild(select);
+      } else {
+        const min = Number.isFinite(Number(control.min)) ? Number(control.min) : 0;
+        const max = Number.isFinite(Number(control.max)) ? Number(control.max) : 100;
+        const step = Math.max(1, Number(control.step) || 1);
+        const current = Number(control.value);
+        const row = document.createElement("div");
+        row.className = "control-slider";
+        const minus = document.createElement("button");
+        minus.type = "button";
+        minus.textContent = "−";
+        minus.disabled = disabled || current <= min;
+        const plus = document.createElement("button");
+        plus.type = "button";
+        plus.textContent = "+";
+        plus.disabled = disabled || current >= max;
+        const range = document.createElement("input");
+        range.type = "range";
+        range.min = String(min);
+        range.max = String(max);
+        range.step = String(step);
+        range.value = String(current);
+        range.disabled = disabled;
+        range.addEventListener("input", () => {
+          const value = Number(range.value);
+          valueEl.textContent = formatControlValue(control, value);
+          scheduleCameraControl(control.name, value);
+        });
+        const stepTo = (target) => {
+          const next = Math.min(max, Math.max(min, target));
+          range.value = String(next);
+          valueEl.textContent = formatControlValue(control, next);
+          void setCameraControl(control.name, next, false);
+        };
+        minus.addEventListener("click", () => stepTo(Number(range.value) - step));
+        plus.addEventListener("click", () => stepTo(Number(range.value) + step));
+        row.appendChild(minus);
+        row.appendChild(range);
+        row.appendChild(plus);
+        card.appendChild(row);
+        if (disabled) {
+          const hint = document.createElement("span");
+          hint.className = "control-hint";
+          hint.textContent = control.inactive ? "当前不可调：请先切换自动白平衡/自动曝光模式。" : "该项为只读。";
+          card.appendChild(hint);
+        }
+      }
+      grid.appendChild(card);
+    }
+    groupEl.appendChild(grid);
+    controlsContainerEl.appendChild(groupEl);
+  }
+}
+
+async function refreshCameraControls() {
+  controlsMessageEl.textContent = "正在读取摄像头控制项...";
+  controlsMessageEl.className = "status-message";
+  try {
+    const data = await apiJson("/api/camera/controls");
+    state.controlsData = data;
+    renderCameraControls();
+    if (data.available) {
+      controlsMessageEl.textContent = "拖动滑块或点击按钮可实时调整画面，修改立即生效。";
+      controlsMessageEl.className = "status-message";
+    } else {
+      controlsMessageEl.textContent = data.error || "摄像头控制项不可用";
+      controlsMessageEl.className = "status-message error";
+    }
+  } catch (error) {
+    controlsMessageEl.textContent = error instanceof Error ? error.message : "读取控制项失败";
+    controlsMessageEl.className = "status-message error";
+  }
+}
+
+async function resetPtzControls() {
+  const data = state.controlsData;
+  const names = new Set((data?.controls || []).map((item) => item.name));
+  const controls = {};
+  if (names.has("pan_absolute")) controls.pan_absolute = 0;
+  if (names.has("tilt_absolute")) controls.tilt_absolute = 0;
+  if (names.has("zoom_absolute")) controls.zoom_absolute = 0;
+  if (Object.keys(controls).length === 0) {
+    controlsMessageEl.textContent = "当前设备没有云台/变焦控制项。";
+    controlsMessageEl.className = "status-message";
+    return;
+  }
+  try {
+    const updated = await apiJson("/api/camera/controls", {
+      method: "PUT",
+      body: JSON.stringify({ controls }),
+    });
+    state.controlsData = updated;
+    renderCameraControls();
+    controlsMessageEl.textContent = "云台与变焦已归位。";
+    controlsMessageEl.className = "status-message success";
+  } catch (error) {
+    controlsMessageEl.textContent = "归位失败：" + (error instanceof Error ? error.message : "未知错误");
+    controlsMessageEl.className = "status-message error";
+  }
+}
+
 async function loadSettingsForm() {
   try {
     const data = await apiJson("/api/config");
@@ -629,6 +898,8 @@ async function refreshActiveTab() {
       await refreshSnapshots();
     } else if (state.activeTab === "debug") {
       await refreshDebug();
+    } else if (state.activeTab === "controls") {
+      await refreshCameraControls();
     } else if (state.activeTab === "settings") {
       await loadSettingsForm();
     } else {
@@ -679,6 +950,8 @@ async function enterApp() {
   await refreshRecordingState().catch(() => {});
   if (state.activeTab === "settings") {
     await loadSettingsForm();
+  } else if (state.activeTab === "controls") {
+    await refreshCameraControls();
   }
 }
 
@@ -824,6 +1097,14 @@ debugRefreshButton.addEventListener("click", () => {
   refreshDebug().catch((error) => {
     debugStatusEl.textContent = error instanceof Error ? error.message : "刷新失败";
   });
+});
+
+controlsRefreshButton.addEventListener("click", () => {
+  void refreshCameraControls();
+});
+
+controlsResetPtzButton.addEventListener("click", () => {
+  void resetPtzControls();
 });
 
 for (const button of tabButtons) {
