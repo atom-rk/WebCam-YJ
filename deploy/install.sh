@@ -330,11 +330,20 @@ if [ "$SKIP_VERIFY" -eq 0 ]; then
   fi
 fi
 
-ACCESS_HOST="$(hostname -I 2>/dev/null | awk '{print $1}')"
-if [ -z "$ACCESS_HOST" ]; then ACCESS_HOST="127.0.0.1"; fi
 log "Installation complete."
 printf '\n'
-printf '  Web URL:      http://%s:%s\n' "$ACCESS_HOST" "$WEB_PORT"
+printf '  Web URLs (pick your LAN address):\n'
+FOUND_IP=0
+for ip in $(hostname -I 2>/dev/null); do
+  case "$ip" in
+    127.*) continue ;;
+  esac
+  printf '    http://%s:%s\n' "$ip" "$WEB_PORT"
+  FOUND_IP=1
+done
+if [ "$FOUND_IP" -eq 0 ]; then
+  printf '    http://127.0.0.1:%s\n' "$WEB_PORT"
+fi
 printf '  Camera:       %s\n' "$CAMERA_DEVICE"
 printf '  Data dir:     %s\n' "$DATA_DIR"
 printf '  Services:     webcam-yj-backend.service, webcam-yj-web.service\n'
