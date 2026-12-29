@@ -10,7 +10,7 @@
 - **Sessions**: `express-session` cookie is `HttpOnly`, `SameSite=Lax`; `SESSION_SECRET` is random 32-byte hex.
 - **Headers**: CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` applied globally.
 - **File APIs**: snapshot/recording names are validated (no path separators or `..`); only `.jpg`/`.mp4` within configured data dirs are served.
-- **Runtime settings**: the settings page writes /var/lib/webcam-yj/settings.json (mode 0600, owner webcam). It stores the password hash override and non-secret media/recording overrides. Backend restart is restricted by /etc/sudoers.d/webcam-yj to exactly systemctl restart webcam-yj-backend.service as root (no shell, no other commands).
+- **Runtime settings**: the settings page writes /var/lib/webcam-yj/settings.json (mode 0600, owner webcam). It stores the password hash override and non-secret media/recording overrides. Backend restart is triggered by writing a file in the data directory; a systemd path unit (webcam-yj-reload.path) runs a oneshot root service that removes the trigger and restarts only webcam-yj-backend.service. The web service keeps NoNewPrivileges=true and never receives sudo rights.
 - **Systemd sandboxing**: dedicated `webcam` user, `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome=true`, write access limited to `/var/lib/webcam-yj`, `UMask=0077`, `KillSignal=SIGINT` for graceful recording finalize.
 - **Recording resilience**: bounded queue drops recording frames if overloaded rather than blocking or crashing live streaming.
 

@@ -46,9 +46,9 @@ if [ "$ASSUME_YES" -eq 0 ]; then
 fi
 
 log "Stopping and disabling services..."
-systemctl stop webcam-yj-backend webcam-yj-web >/dev/null 2>&1 || true
-systemctl disable webcam-yj-backend webcam-yj-web >/dev/null 2>&1 || true
-rm -f /etc/systemd/system/webcam-yj-backend.service /etc/systemd/system/webcam-yj-web.service
+systemctl stop webcam-yj-backend webcam-yj-web webcam-yj-reload.path >/dev/null 2>&1 || true
+systemctl disable webcam-yj-backend webcam-yj-web webcam-yj-reload.path >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/webcam-yj-backend.service /etc/systemd/system/webcam-yj-web.service /etc/systemd/system/webcam-yj-reload.path /etc/systemd/system/webcam-yj-reload.service
 rm -f /etc/sudoers.d/webcam-yj
 systemctl daemon-reload >/dev/null 2>&1 || true
 

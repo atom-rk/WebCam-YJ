@@ -1,0 +1,6 @@
+[Unit]
+Description=Apply WebCam-YJ backend configuration restart
+[Service]
+Type=oneshot
+ExecStartPre=/bin/rm -f @DATA_DIR@/restart-backend.request
+ExecStart=@SYSTEMCTL@ restart webcam-yj-backend.service

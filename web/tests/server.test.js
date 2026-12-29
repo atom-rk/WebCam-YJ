@@ -374,6 +374,7 @@ test("config endpoints update runtime settings and persist to DATA_DIR", async (
     assert.equal(fs.statSync(settingsFile).mode & 0o777, 0o600);
     const onDisk = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
     assert.equal(onDisk.video_profile, "1280x720@30:MJPG");
+    assert.equal(fs.existsSync(path.join(dataDir, "restart-backend.request")), true);
 
     const invalid = await f.request(
       "/api/config",

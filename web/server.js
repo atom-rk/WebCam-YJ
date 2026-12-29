@@ -4,7 +4,6 @@ import session from "express-session";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { execFile } from "node:child_process";
 import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -262,20 +261,6 @@ function effectiveSettings(config) {
     record_max_bytes: clampInt(runtime.record_max_bytes, clampInt(config.defaultRecordMaxBytes, 5 * 1024 * 1024 * 1024, 10 * 1024 * 1024, 1024 * 1024 * 1024 * 1024), 10 * 1024 * 1024, 1024 * 1024 * 1024 * 1024),
     snapshot_quality: clampInt(runtime.snapshot_quality, clampInt(config.defaultSnapshotQuality, 90, 1, 100), 1, 100),
   };
-}
-
-function execFilePromise(file, args, options) {
-  return new Promise((resolve, reject) => {
-    execFile(file, args, options || {}, (error, stdout, stderr) => {
-      if (error) {
-        error.stdout = stdout;
-        error.stderr = stderr;
-        reject(error);
-      } else {
-        resolve({ stdout, stderr });
-      }
-    });
-  });
 }
 
 function buildIceServers(req, config) {
@@ -547,11 +532,11 @@ export function createApp(config) {
       let restarted = false;
       if (changed) {
         try {
-          await execFilePromise(
-            config.sudoPath || "/usr/bin/sudo",
-            ["-n", config.systemctlPath || "/usr/bin/systemctl", "restart", "webcam-yj-backend.service"],
-            { timeout: 20000 },
-          );
+          if (!config.dataDir) {
+            throw new Error("DATA_DIR is not configured");
+          }
+          const triggerPath = path.join(config.dataDir, "restart-backend.request");
+          fs.writeFileSync(triggerPath, String(Date.now()), { mode: 0o600 });
           restarted = true;
         } catch (error) {
           restartError = error instanceof Error ? error.message : String(error);

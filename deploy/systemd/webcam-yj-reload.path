@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch WebCam-YJ backend restart trigger
+[Path]
+PathExists=@DATA_DIR@/restart-backend.request
+Unit=webcam-yj-reload.service
+[Install]
+WantedBy=multi-user.target
