@@ -161,7 +161,10 @@ def get_settings() -> Settings:
     if isinstance(runtime_profile, str) and runtime_profile.strip():
         try:
             selected_profile = parse_profile(runtime_profile)
-            profiles = tuple([selected_profile] + [item for item in profiles if item != selected_profile])
+            if selected_profile in profiles:
+                profiles = profiles[profiles.index(selected_profile):]
+            else:
+                profiles = tuple([selected_profile] + list(profiles))
         except ValueError:
             pass
 

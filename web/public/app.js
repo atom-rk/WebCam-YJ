@@ -1187,7 +1187,7 @@ settingsForm.addEventListener("submit", async (event) => {
     if (result.restarted) {
       settingsMessageEl.textContent = "配置已保存，后端服务正在重启，实时画面将自动重连...";
       settingsMessageEl.className = "status-message success";
-      await new Promise((resolve) => window.setTimeout(resolve, 3500));
+      await new Promise((resolve) => window.setTimeout(resolve, 800));
       state.connecting = false;
       await cleanupPeer();
       await startStream();

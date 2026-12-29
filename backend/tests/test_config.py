@@ -62,8 +62,10 @@ def test_get_settings_applies_runtime_settings_overrides(tmp_path, monkeypatch) 
     get_settings.cache_clear()
     try:
         settings = get_settings()
-        assert settings.stream_profiles[0].label == "1280x720@30:MJPG"
-        assert [item.label for item in settings.stream_profiles].count("1920x1080@30:MJPG") == 1
+        assert [item.label for item in settings.stream_profiles] == [
+            "1280x720@30:MJPG",
+            "640x480@30:MJPG",
+        ]
         assert settings.audio_enabled is False
         assert settings.record_mode == "continuous"
         assert settings.record_segment_seconds == 45

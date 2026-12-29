@@ -331,6 +331,7 @@ test("config endpoints update runtime settings and persist to DATA_DIR", async (
     defaultAudioEnabled: true,
     sudoPath: "/bin/true",
     systemctlPath: "/bin/true",
+    restartTimeoutMs: 50,
   });
   try {
     const login = await f.login("test-pass");

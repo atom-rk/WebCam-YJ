@@ -538,6 +538,28 @@ export function createApp(config) {
           const triggerPath = path.join(config.dataDir, "restart-backend.request");
           fs.writeFileSync(triggerPath, String(Date.now()), { mode: 0o600 });
           restarted = true;
+          const waitMs = Number(config.restartTimeoutMs || 25000);
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          const deadline = Date.now() + waitMs;
+          let ready = false;
+          while (Date.now() < deadline) {
+            try {
+              const health = await fetch(config.pyStreamBase + "/healthz", {
+                headers: backendHeaders(),
+                signal: AbortSignal.timeout(1500),
+              });
+              if (health.ok) {
+                ready = true;
+                break;
+              }
+            } catch (_error) {
+              // backend is still restarting
+            }
+            await new Promise((resolve) => setTimeout(resolve, 300));
+          }
+          if (!ready) {
+            restartError = "后端重启等待超时";
+          }
         } catch (error) {
           restartError = error instanceof Error ? error.message : String(error);
         }
