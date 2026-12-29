@@ -307,7 +307,7 @@ systemctl restart webcam-yj-backend.service webcam-yj-web.service
 log "Waiting for services to come up..."
 READY=0
 for i in $(seq 1 30); do
-  if curl -fsS --max-time 2 "http://127.0.0.1:$WEB_PORT/app-config" >/dev/null 2>&1; then
+  if curl -fsS --max-time 2 "http://127.0.0.1:$WEB_PORT/app-config" >/dev/null 2>&1 && curl -fsS --max-time 2 -H "Authorization: Bearer $STREAM_TOKEN" "http://127.0.0.1:$STREAM_PORT/healthz" >/dev/null 2>&1; then
     READY=1
     break
   fi
