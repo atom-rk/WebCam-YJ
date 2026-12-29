@@ -48,6 +48,26 @@ Re-running the installer is an idempotent upgrade: code and systemd units are re
 
 Both services run as system user `webcam` (supplementary groups `video` and `audio`), are enabled at boot and use `Restart=always`.
 
+## Tailscale access
+
+The web gateway listens on `0.0.0.0:3000` and is reachable via the box's Tailscale IP as well as the LAN IP. During installation, if UFW is active the installer adds a scoped rule for the Tailscale interface:
+
+```bash
+ufw allow in on tailscale0 to any port 3000 proto tcp
+```
+
+If you use a custom firewall instead of UFW, allow TCP port 3000 on `tailscale0` manually. The backend API remains bound to `127.0.0.1:41201` and is not exposed on Tailscale; only the authenticated Node gateway is reachable.
+
+Find the Tailscale address and verify:
+
+```bash
+tailscale ip -4
+ufw status | grep 3000
+curl -fsS http://$(tailscale ip -4):3000/app-config
+```
+
+The uninstaller removes the UFW rule automatically. Access control within the tailnet is governed by your Tailscale ACLs.
+
 ## Service management
 
 ```bash

@@ -2,6 +2,7 @@
 
 ## Current protections
 
+- **Tailscale access**: the installer adds a UFW rule allowing only the Node gateway port on `tailscale0» (LAN/Tailscale users still need login). Backend `41201» remains loopback-only. Tailnet ACLs are the outer access-control layer.
 - **Backend is loopback-only in production**: `STREAM_HOST=127.0.0.1`, port `41201`, Bearer token required on every endpoint.
 - **Token convergence**: Node gateway keeps `STREAM_TOKEN` server-side and injects `Authorization: Bearer ...` on proxied requests. Browser `app-config` and login responses do not contain the token.
 - **Admin auth**: password stored as scrypt hash (`scrypt:16384:8:1:<salt>:<hash>`) in root-owned `/etc/webcam-yj/webcam.env` (mode 0600). Only the hash is stored by the installer; plaintext is printed once at install time.

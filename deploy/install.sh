@@ -25,6 +25,25 @@ log() { printf '[INFO] %s\n' "$*"; }
 warn() { printf '[WARN] %s\n' "$*" >&2; }
 die() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
 
+configure_firewall() {
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -5 | grep -qi 'Status: active'; then
+    log "Allowing web port $WEB_PORT on tailscale0 through ufw..."
+    if ! ufw allow in on tailscale0 to any port "$WEB_PORT" proto tcp >/dev/null 2>&1; then
+      warn "could not add ufw rule for tailscale0 port $WEB_PORT; add it manually"
+    fi
+  elif command -v iptables >/dev/null 2>&1; then
+    if iptables -S INPUT 2>/dev/null | grep -qE '^-P INPUT (DROP|REJECT)'; then
+      if ! iptables -C INPUT -i tailscale0 -p tcp --dport "$WEB_PORT" -j ACCEPT >/dev/null 2>&1; then
+        if iptables -I INPUT 1 -i tailscale0 -p tcp --dport "$WEB_PORT" -j ACCEPT >/dev/null 2>&1; then
+          log "Added iptables accept rule for tailscale0 port $WEB_PORT (persist with your firewall manager)"
+        else
+          warn "could not add iptables rule for tailscale0 port $WEB_PORT; add it manually"
+        fi
+      fi
+    fi
+  fi
+}
+
 usage() {
   cat <<'EOF'
 WebCam-YJ one-click installer (Debian 13 / Kali)
@@ -303,6 +322,7 @@ render_unit "$INSTALL_DIR/deploy/systemd/webcam-yj-web.service" /etc/systemd/sys
 systemctl daemon-reload
 systemctl enable webcam-yj-backend.service webcam-yj-web.service >/dev/null
 systemctl restart webcam-yj-backend.service webcam-yj-web.service
+configure_firewall
 
 log "Waiting for services to come up..."
 READY=0

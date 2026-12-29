@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Installer now explicitly allows the web gateway port on `tailscale0» via UFW (or iptables fallback); uninstaller removes the rule. Tailscale/LAN access documented.
+
 ## v0.2.0
 
 - Added same-origin Node gateway with server-side token injection; backend binds loopback only.

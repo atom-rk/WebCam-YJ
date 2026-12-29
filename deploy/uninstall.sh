@@ -51,6 +51,17 @@ systemctl disable webcam-yj-backend webcam-yj-web >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/webcam-yj-backend.service /etc/systemd/system/webcam-yj-web.service
 systemctl daemon-reload >/dev/null 2>&1 || true
 
+WEB_PORT="$(grep '^WEB_PORT=' "$CONFIG_DIR/webcam.env" 2>/dev/null | head -1 | cut -d= -f2-)"
+if [ -z "$WEB_PORT" ]; then WEB_PORT="3000"; fi
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -5 | grep -qi 'Status: active'; then
+  ufw --force delete allow in on tailscale0 to any port "$WEB_PORT" proto tcp >/dev/null 2>&1 || true
+fi
+if command -v iptables >/dev/null 2>&1; then
+  while iptables -C INPUT -i tailscale0 -p tcp --dport "$WEB_PORT" -j ACCEPT >/dev/null 2>&1; do
+    iptables -D INPUT -i tailscale0 -p tcp --dport "$WEB_PORT" -j ACCEPT >/dev/null 2>&1 || break
+  done
+fi
+
 log "Removing application and config..."
 rm -rf "$INSTALL_DIR" "$CONFIG_DIR"
 if [ "$PURGE_DATA" -eq 1 ]; then

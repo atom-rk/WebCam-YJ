@@ -37,6 +37,16 @@ Interactive defaults can be changed with flags (see `bash deploy/install.sh --he
 bash deploy/install.sh --password 'your-strong-password' --port 3000 --mode on_demand --non-interactive
 ```
 
+## Tailscale / LAN access
+
+The web gateway listens on `0.0.0.0:3000`, so it serves both the LAN address and the Tailscale address of the edge box. The installer automatically allows the web port on the `tailscale0` interface when UFW is active:
+
+```bash
+ufw allow in on tailscale0 to any port 3000 proto tcp
+```
+
+Access from another device in the same tailnet with `http://<tailscale-ip>:3000` (for RK3: `http://100.103.60.77:3000`). The Python backend remains loopback-only on `127.0.0.1:41201` and is never exposed through Tailscale.
+
 ## Local development (from repository checkout)
 
 ```bash
